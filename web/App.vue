@@ -29,6 +29,7 @@ import {
   Maximize,
   RefreshCw,
   LogOut,
+  RotateCcw,
   ChevronDown,
   ChevronsLeft,
   X,
@@ -42,7 +43,7 @@ import {
   Settings2,
 } from "@lucide/vue";
 import type { Agent, Run, Item } from "../shared/spec.ts";
-import { api, zh, t, download, showInput } from "./client.ts";
+import { api, demo, zh, t, download, showInput } from "./client.ts";
 import {
   ws,
   modals,
@@ -66,7 +67,11 @@ import Live from "./Live.vue";
 import Popup from "./Popup.vue";
 const FileDrop = defineAsyncComponent(() => import("./FileDrop.vue"));
 const MenuSearch = defineAsyncComponent(() => import("./MenuSearch.vue"));
+const DemoIntro = demo
+  ? defineAsyncComponent(() => import("./demo/Intro.vue"))
+  : null;
 const Studio = defineAsyncComponent(() => import("./Studio.vue"));
+const logo = import.meta.env.BASE_URL + "wing.svg";
 const windowWidth = () => window.innerWidth;
 const session = ref<{ setup: boolean; loggedIn: boolean }>(),
   password = ref("");
@@ -363,10 +368,13 @@ onUnmounted(() => {
       },
     }"
   >
-    <div class="gate" v-if="!session?.loggedIn">
+    <div class="gate" v-if="demo && !session" role="status">
+      {{ error || t("Opening demo…", "正在打开体验版…") }}
+    </div>
+    <div class="gate" v-else-if="!session?.loggedIn">
       <form class="login surface stack" @submit.prevent="perform(signIn)">
         <div class="brand">
-          <img src="/wing.svg" width="34" height="34" alt="" />RunFledge
+          <img :src="logo" width="34" height="34" alt="" />RunFledge
         </div>
         <template v-if="session"
           ><h1>
@@ -417,7 +425,7 @@ onUnmounted(() => {
       ></button>
       <aside ref="sidebar" class="sidebar" id="side-nav">
         <div class="brand">
-          <img src="/wing.svg" alt="" width="32" height="32" /><span
+          <img :src="logo" alt="" width="32" height="32" /><span
             >RunFledge</span
           >
         </div>
@@ -527,10 +535,15 @@ onUnmounted(() => {
               <Maximize /></button
             ><button
               class="icon"
-              :aria-label="t('Sign out', '退出登录')"
+              :aria-label="
+                demo ? t('Reset demo', '重置体验') : t('Sign out', '退出登录')
+              "
+              :title="
+                demo ? t('Reset demo', '重置体验') : t('Sign out', '退出登录')
+              "
               @click="dialog = 'logout'"
             >
-              <LogOut /></button
+              <RotateCcw v-if="demo" /><LogOut v-else /></button
             ><span class="avatar">RF</span>
           </div>
         </header>
@@ -587,9 +600,12 @@ onUnmounted(() => {
           aria-hidden="true"
         ></div>
         <main class="page" :key="page">
-          <div class="line heading">
+          <DemoIntro v-if="demo && page === 'hub'" @start="open()" />
+          <div v-else class="line heading">
             <div>
-              <div class="eyebrow">RUNFLEDGE / {{ page.toUpperCase() }}</div>
+              <div class="eyebrow">
+                RUNFLEDGE{{ demo ? " DEMO" : "" }} / {{ page.toUpperCase() }}
+              </div>
               <h1>
                 {{
                   page === "agents"
@@ -607,7 +623,11 @@ onUnmounted(() => {
             {{ error }}
           </p>
           <p v-if="message" role="status">{{ message }}</p>
-          <div class="toolbar flow" v-if="page !== 'settings'">
+          <div
+            class="toolbar flow"
+            :class="{ 'demo-search': demo && page === 'hub' }"
+            v-if="page !== 'settings'"
+          >
             <a-input
               class="page-search"
               allow-clear
@@ -616,6 +636,13 @@ onUnmounted(() => {
               :aria-label="t('Search', '搜索')"
               ><template #prefix><Search /></template
             ></a-input>
+            <a-button
+              v-if="demo && page === 'hub'"
+              class="push"
+              @click="perform(reload)"
+              :loading="busy"
+              ><RefreshCw />{{ t("Refresh", "刷新") }}</a-button
+            >
             <template v-if="page === 'agents'">
               <a-button class="push" @click="dialog = 'history'"
                 >{{ t("Development history", "开发记录") }}
@@ -623,7 +650,9 @@ onUnmounted(() => {
               >
               <div class="split">
                 <a-button type="primary" @click="open()">{{
-                  t("Create with chat", "通过对话创建")
+                  demo
+                    ? t("Create in Studio", "在 Studio 中创建")
+                    : t("Create with chat", "通过对话创建")
                 }}</a-button><a-dropdown :trigger="['click']"
                   ><a-button
                     type="primary"
@@ -768,6 +797,33 @@ onUnmounted(() => {
               {{ t("No runs yet", "还没有任务记录") }}
             </p>
           </section>
+          <div v-else-if="demo" class="surface stack">
+            <h2>{{ t("Browser demo", "浏览器体验版") }}</h2>
+            <p>
+              {{
+                t(
+                  "Studio uses built-in templates and runs TypeScript in QuickJS. Drafts, releases and recent runs are saved only in this browser. Export a JSON file to keep an agent.",
+                  "Studio 使用内置模板，在浏览器内通过 QuickJS 运行 TypeScript。草稿、版本和近期记录保存在当前浏览器，可导出 JSON 留存。",
+                )
+              }}
+            </p>
+            <p>
+              {{
+                t(
+                  "Use the self-hosted edition to connect a model or an MCP server.",
+                  "如需接入真实模型或 MCP 服务，请使用自托管版。",
+                )
+              }}
+            </p>
+            <div>
+              <a-button
+                href="https://github.com/iMyth/runfledge#quick-start"
+                target="_blank"
+                rel="noopener noreferrer"
+                >{{ t("Self-host RunFledge", "自托管指南") }} ↗</a-button
+              >
+            </div>
+          </div>
           <div v-else class="surface stack">
             <h2>{{ ws.model || t("No model", "未连接模型") }}</h2>
             <p>
@@ -879,9 +935,19 @@ onUnmounted(() => {
       >
       <Popup
         v-if="dialog === 'logout'"
-        :title="t('Sign out?', '退出登录？')"
+        :title="
+          demo ? t('Reset demo?', '重置体验？') : t('Sign out?', '退出登录？')
+        "
         @close="dialog = ''"
-        ><template #footer
+        ><p v-if="demo">
+          {{
+            t(
+              "This will erase demo drafts, versions, resources and conversations from this browser. Export any agents you want to keep first.",
+              "将清除当前浏览器中的体验草稿、版本、资源和会话。如需保留应用，请先导出。",
+            )
+          }}
+        </p>
+        <template #footer
           ><a-button autofocus @click="dialog = ''">{{
             t("Cancel", "取消")
           }}</a-button

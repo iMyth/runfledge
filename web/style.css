@@ -1246,6 +1246,10 @@ button.send[aria-busy="true"] {
   .toolbar .page-search {
     width: 100%;
   }
+  .demo-search .page-search {
+    flex: 1;
+    min-width: 0;
+  }
   .columns {
     grid-template-columns: 1fr;
   }

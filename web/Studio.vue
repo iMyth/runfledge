@@ -36,7 +36,15 @@ import {
   type Release,
   type Item,
 } from "../shared/spec.ts";
-import { t, showInput, api, streamStudio, copy, download } from "./client.ts";
+import {
+  demo,
+  t,
+  showInput,
+  api,
+  streamStudio,
+  copy,
+  download,
+} from "./client.ts";
 import {
   perform,
   busy,
@@ -58,7 +66,9 @@ import Markdown from "./Markdown.vue";
 import Answer from "./Answer.vue";
 import AgentForm from "./AgentForm.vue";
 import Proposal from "./Proposal.vue";
+import Live from "./Live.vue";
 import RunResult from "./RunResult.vue";
+const demoChat = ref(false);
 const props = defineProps<{ open: Open }>();
 const emit = defineEmits<{ close: [] }>();
 const manual = !!props.open.manual;
@@ -133,6 +143,7 @@ const wantsReview = computed(
 );
 const connected = computed(
   () =>
+    demo ||
     !!ws.value.model ||
     (!plan.value && !file.value && requestsReview(goal.value)),
 );
@@ -206,29 +217,55 @@ const tabs = computed(() => [
   { id: "source", icon: CodeXml, label: t("Code", "源码") },
   { id: "versions", icon: History, label: t("Versions", "版本") },
 ]);
-const starters = computed(() => [
-  [
-    t("Plan a workflow", "规划方案"),
-    t(
-      "Help me plan a workflow for summarizing support tickets. Do not create anything yet.",
-      "请先帮我梳理客服工单汇总的工作流程，暂不创建应用。",
-    ),
-  ],
-  [
-    t("Build an agent", "创建应用"),
-    t(
-      "Build a weekly report agent and a reusable writing skill.",
-      "创建一个项目周报助手，配套一个可复用的周报写作 Skill。",
-    ),
-  ],
-  [
-    t("Organize notes", "整理知识"),
-    t(
-      "Turn the following notes into a knowledge document.",
-      "把以下资料整理成一篇知识文档：",
-    ),
-  ],
-]);
+const starters = computed(() =>
+  demo
+    ? [
+        [
+          t("Weekly report", "项目周报"),
+          t(
+            "Create a weekly report agent for progress, risks, and next steps.",
+            "创建一个项目周报助手，整理本周进展、风险和下周计划。",
+          ),
+        ],
+        [
+          t("Issue triage", "工单分诊"),
+          t(
+            "Build a support ticket triage agent named Priority helper",
+            "创建一个工单分诊助手，命名为优先级助手。",
+          ),
+        ],
+        [
+          t("Collect links", "链接提取"),
+          t(
+            "Build a link collector named Reading list",
+            "创建一个链接提取助手，命名为阅读清单。",
+          ),
+        ],
+      ]
+    : [
+        [
+          t("Plan a workflow", "规划方案"),
+          t(
+            "Help me plan a workflow for summarizing support tickets. Do not create anything yet.",
+            "请先帮我梳理客服工单汇总的工作流程，暂不创建应用。",
+          ),
+        ],
+        [
+          t("Build an agent", "创建应用"),
+          t(
+            "Build a weekly report agent and a reusable writing skill.",
+            "创建一个项目周报助手，配套一个可复用的周报写作 Skill。",
+          ),
+        ],
+        [
+          t("Organize notes", "整理知识"),
+          t(
+            "Turn the following notes into a knowledge document.",
+            "把以下资料整理成一篇知识文档：",
+          ),
+        ],
+      ],
+);
 function switchTab(id: string) {
   tab.value = id;
   pane.value = "right";
@@ -361,7 +398,9 @@ async function confirm(discard = false) {
   message.value = discard
     ? t("Proposal discarded", "已放弃候选内容")
     : t("Saved. Nothing published.", "已保存，未发布。");
-  switchTab("preview");
+  switchTab(
+    demo && !discard && spec.value.tests.length ? "samples" : "preview",
+  );
   releasePanel();
   if (!agent.value) pane.value = "chat";
 }
@@ -468,6 +507,7 @@ function review() {
               : "Agent Studio"
           }}
         </h1>
+        <span v-if="demo" class="tag">{{ t("Browser demo", "在线体验") }}</span>
         <span v-if="agent && !manual" class="muted name">{{
           agent.spec.name
         }}</span>
@@ -525,10 +565,15 @@ function review() {
             </h2>
             <p>
               {{
-                t(
-                  "Discuss a plan or describe what you want to build.",
-                  "先聊聊思路，或直接描述要实现的功能。",
-                )
+                demo
+                  ? t(
+                      "Choose a template below and send the request. Edit its code and test cases before publishing.",
+                      "选择下方模板并发送，保存后可编辑源码、试跑样例并发布。",
+                    )
+                  : t(
+                      "Discuss a plan or describe what you want to build.",
+                      "先聊聊思路，或直接描述要实现的功能。",
+                    )
               }}
             </p>
             <div class="suggestions" v-if="!goal">
@@ -536,7 +581,7 @@ function review() {
                 v-for="[label, text] in starters"
                 :key="label"
                 @click="
-                  plan = label === starters[0][0];
+                  plan = !demo && label === starters[0][0];
                   fill(text);
                 "
               >
@@ -633,7 +678,8 @@ function review() {
           <div v-if="thinking" class="turn">
             <div class="bubble">{{ thinking }}</div>
             <div class="identity">
-              <Terminal />Agent Studio <small>{{ ws.model }}</small>
+              <Terminal />Agent Studio
+              <small>{{ demo ? t("Templates", "内置模板") : ws.model }}</small>
             </div>
             <div v-if="partial" class="stream" :class="{ writing: !composing }">
               <Markdown :text="partial" streaming />
@@ -696,12 +742,17 @@ function review() {
               :readonly="busy"
               :aria-label="t('Goal', '工作目标')"
               :placeholder="
-                project
-                  ? t('What should change?', '补充材料，或说说哪里需要调整…')
-                  : t(
-                      'Describe your goal or paste notes…',
-                      '描述目标，或粘贴一段工作材料…',
+                demo
+                  ? t(
+                      'Try “Create a weekly report agent”',
+                      '试试「创建一个项目周报助手」',
                     )
+                  : project
+                    ? t('What should change?', '补充材料，或说说哪里需要调整…')
+                    : t(
+                        'Describe your goal or paste notes…',
+                        '描述目标，或粘贴一段工作材料…',
+                      )
               "
               @keydown="promptKeys"
             ></textarea>
@@ -755,7 +806,9 @@ function review() {
                 <Paperclip />
               </button>
               <small>{{
-                ws.model || t("No model configured", "尚未配置模型")
+                demo
+                  ? t("Templates", "内置模板")
+                  : ws.model || t("No model configured", "尚未配置模型")
               }}</small>
               <a-select
                 class="scope"
@@ -800,15 +853,20 @@ function review() {
                   "Save your manual edits before continuing.",
                   "请先保存手动修改再继续。",
                 )
-              : !ws.model
+              : demo
                 ? t(
-                    "Use “publish” to review an app. Other requests need a model.",
-                    "输入“发布吧”可进入评审。其他对话需先配置模型。",
+                    "Template mode · No model calls. Use sample data only.",
+                    "模板模式 · 不调用模型，请使用示例数据。",
                   )
-                : t(
-                    "Your goal and selected materials go to the model.",
-                    "工作目标、当前应用及所选资料会发送给模型。",
-                  )
+                : !ws.model
+                  ? t(
+                      "Use “publish” to review an app. Other requests need a model.",
+                      "输入“发布吧”可进入评审。其他对话需先配置模型。",
+                    )
+                  : t(
+                      "Your goal and selected materials go to the model.",
+                      "工作目标、当前应用及所选资料会发送给模型。",
+                    )
           }}</small>
         </form>
       </section>
@@ -998,7 +1056,33 @@ function review() {
                   )
                 }}
               </p>
+              <div
+                v-if="demo && spec.tests.length"
+                class="flow demo-test-actions"
+              >
+                <template v-if="ready">
+                  <a-button type="primary" @click="review"
+                    ><Rocket />{{
+                      t("Review release", "核对发布内容")
+                    }}</a-button
+                  >
+                  <a-button
+                    :disabled="busy || pending"
+                    @click="perform(test)"
+                    >{{ t("Run again", "重新试跑") }}</a-button
+                  >
+                </template>
+                <a-button
+                  v-else
+                  type="primary"
+                  :loading="busy || pending"
+                  :disabled="!!spec.tool || pending"
+                  @click="perform(test)"
+                  >{{ t("Save and test", "保存并试跑") }}</a-button
+                >
+              </div>
               <a-button
+                v-else-if="!demo"
                 type="primary"
                 :loading="busy || pending"
                 :disabled="!spec.tests.length || !!spec.tool || pending"
@@ -1103,6 +1187,19 @@ function review() {
                     >{{ t("Activate", "激活") }} v{{ r.version }}</a-button
                   >
                 </div>
+                <div v-if="demo && r.version === agent?.active" class="flow">
+                  <a-button type="primary" @click="demoChat = true"
+                    ><MessageSquareText />{{
+                      t("Start chat", "开始会话")
+                    }}</a-button
+                  >
+                  <small>{{
+                    t(
+                      "This version is live in this browser only.",
+                      "此版本仅在当前浏览器生效。",
+                    )
+                  }}</small>
+                </div>
                 <small
                   >{{ when(r.created) }} · {{ r.model || "QuickJS" }}</small
                 >
@@ -1119,6 +1216,11 @@ function review() {
         </div>
       </section>
     </div>
+    <Live
+      v-if="demo && demoChat && agent"
+      :agent="agent"
+      @close="demoChat = false"
+    />
     <Popup
       v-if="dialog === 'attachment'"
       :title="t('Attach a document', '添加文本附件')"
@@ -1225,3 +1327,20 @@ function review() {
     </Popup>
   </main>
 </template>
+<style scoped>
+.demo-test-actions {
+  --edge: -22px;
+  position: sticky;
+  bottom: var(--edge);
+  margin-bottom: var(--edge);
+  z-index: 1;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--muted) 30%, var(--card));
+}
+@media (max-width: 760px) {
+  .demo-test-actions {
+    --edge: -14px;
+  }
+}
+</style>

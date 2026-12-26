@@ -1,5 +1,6 @@
 import { ref } from "vue";
 import type { Run, StudioFrame, Project } from "../shared/spec.ts";
+export const demo = import.meta.env.MODE === "demo";
 export const zh = ref(
   (localStorage.getItem("lang") || navigator.language).startsWith("zh"),
 );
@@ -15,6 +16,13 @@ export async function api<T>(
   body?: unknown,
   method = body ? "POST" : "GET",
 ): Promise<T> {
+  if (import.meta.env.MODE === "demo")
+    return (await import("./demo/index.ts")).request<T>(
+      path,
+      body,
+      method,
+      zh.value,
+    );
   const response = await fetch("/api/" + path, {
     method,
     body: body ? JSON.stringify(body) : undefined,
@@ -31,6 +39,8 @@ export async function streamStudio(
   body: object,
   progress: (reply: string, composing: boolean) => void,
 ): Promise<Project> {
+  if (import.meta.env.MODE === "demo")
+    return (await import("./demo/index.ts")).compose(body, zh.value, progress);
   const res = await fetch("/api/studio", {
     method: "POST",
     headers: {

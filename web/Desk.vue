@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { Button as AButton } from "ant-design-vue";
 import { ArrowUpRight, Sparkles } from "@lucide/vue";
 import type { Run, Agent } from "../shared/spec.ts";
-import { t, running } from "./client.ts";
+import { demo, t, running } from "./client.ts";
 import { ws, records, when } from "./state.ts";
 const props = defineProps<{ filter: string }>();
 defineEmits<{
@@ -41,43 +41,45 @@ const frequent = computed(() =>
 );
 </script>
 <template>
-  <div class="line section">
-    <h2>{{ t("My work", "我的工作") }}</h2>
-    <button class="link" @click="$emit('all')">
-      {{ t("All conversations and tasks", "全部会话与任务") }} ↗
-    </button>
-  </div>
-  <div class="columns">
-    <section
-      class="surface"
-      v-for="group of [
-        { title: t('In progress', '进行中'), list: pending },
-        { title: t('Recent work', '最近工作'), list: recent },
-      ]"
-      :key="group.title"
-    >
-      <h3>
-        {{ group.title }} <small>{{ group.list.length }}</small>
-      </h3>
-      <p v-if="!group.list.length" class="muted">
-        {{ t("No tasks here yet", "暂无任务") }}
-      </p>
-      <button
-        v-for="run of group.list"
-        :key="run.id"
-        class="job line"
-        @click="$emit('resume', run)"
-      >
-        <span
-          >{{ run.name
-          }}<small
-            >{{ run.version ? "v" + run.version : t("Draft", "草稿") }} ·
-            {{ when(run.created) }}</small
-          ></span
-        ><small>{{ run.status }} ↗</small>
+  <template v-if="!demo || jobs.length">
+    <div class="line section">
+      <h2>{{ t("My work", "我的工作") }}</h2>
+      <button class="link" @click="$emit('all')">
+        {{ t("All conversations and tasks", "全部会话与任务") }} ↗
       </button>
-    </section>
-  </div>
+    </div>
+    <div class="columns">
+      <section
+        class="surface"
+        v-for="group of [
+          { title: t('In progress', '进行中'), list: pending },
+          { title: t('Recent work', '最近工作'), list: recent },
+        ]"
+        :key="group.title"
+      >
+        <h3>
+          {{ group.title }} <small>{{ group.list.length }}</small>
+        </h3>
+        <p v-if="!group.list.length" class="muted">
+          {{ t("No tasks here yet", "暂无任务") }}
+        </p>
+        <button
+          v-for="run of group.list"
+          :key="run.id"
+          class="job line"
+          @click="$emit('resume', run)"
+        >
+          <span
+            >{{ run.name
+            }}<small
+              >{{ run.version ? "v" + run.version : t("Draft", "草稿") }} ·
+              {{ when(run.created) }}</small
+            ></span
+          ><small>{{ run.status }} ↗</small>
+        </button>
+      </section>
+    </div>
+  </template>
   <div class="flow section" v-if="frequent.length">
     <h3>{{ t("Frequent apps", "常用应用") }}</h3>
     <a-button v-for="a of frequent" :key="a.id" @click="$emit('chat', a)">{{

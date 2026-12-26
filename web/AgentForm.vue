@@ -9,7 +9,7 @@ import {
   Textarea as ATextarea,
 } from "ant-design-vue";
 import { busy } from "./state.ts";
-import { t } from "./client.ts";
+import { demo, t } from "./client.ts";
 import { ws, kinds, keyOf } from "./state.ts";
 const spec = defineModel<Spec>({ required: true });
 defineProps<{ locked: boolean }>();
@@ -62,6 +62,7 @@ const tools = computed(() => [
             { value: 'local', label: 'TypeScript · QuickJS' },
             {
               value: 'model',
+              disabled: demo,
               label:
                 'TypeScript → ' +
                 (ws.model || t('Model not configured', '未配置模型')),
@@ -75,7 +76,7 @@ const tools = computed(() => [
         <a-select
           id="mcp-tool"
           v-model:value="tool"
-          :disabled="locked || busy"
+          :disabled="demo || locked || busy"
           :options="tools"
           show-search
           option-filter-prop="label"

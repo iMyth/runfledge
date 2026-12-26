@@ -1,10 +1,12 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  base: mode === "demo" ? "/runfledge/" : "/",
+  worker: { format: "es" },
   root: "web",
   plugins: [vue()],
   build: {
-    outDir: "../dist",
+    outDir: mode === "demo" ? "../dist-demo" : "../dist",
     emptyOutDir: true,
     assetsInlineLimit: 0,
     rollupOptions: {
@@ -19,4 +21,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));
