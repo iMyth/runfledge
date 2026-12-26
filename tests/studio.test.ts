@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { partialReply, compose } from "../server/studio.ts";
 import { complete } from "../server/runtime.ts";
-import { initial, requestsReview } from "../shared/spec.ts";
+import {
+  initial,
+  requestsReview,
+  specSchema,
+  inputText,
+} from "../shared/spec.ts";
 
 test("Direct release commands open a review without treating questions or negations as commands", () => {
   for (const goal of [
@@ -46,6 +51,48 @@ test("Studio shows the human reply while withholding partial definitions", async
   assert.throws(() => compose('{"reply":"Ready","agent":{', undefined, [], []));
 });
 
+test("Studio keeps empty and whitespace fixtures without accepting blank messages", () => {
+  const tests = [
+    { input: "normal", contains: "ok" },
+    { input: "", contains: "missing" },
+    { input: " \t\u3000 ", contains: "blank" },
+    { input: " padded ", contains: "ok" },
+  ];
+  const raw = JSON.stringify({ reply: "Review", agent: { ...initial, tests } });
+  const { agent } = compose(raw, undefined, [], []);
+  assert.deepEqual(agent?.tests, tests);
+  assert.deepEqual(
+    specSchema.parse(JSON.parse(JSON.stringify(agent))).tests,
+    tests,
+  );
+  for (const input of ["", " \n\t"])
+    assert.equal(inputText.safeParse(input).success, false);
+});
+test("Model JSON test inputs become text only at the Studio boundary", () => {
+  const reply = (input: unknown, contains = "ok") =>
+    JSON.stringify({
+      reply: "Review",
+      agent: {
+        ...initial,
+        tests: [
+          { input: "one", contains: "ok" },
+          { input, contains },
+        ],
+      },
+    });
+  for (const input of [{ ticket: 1 }, ["text"], false, 0]) {
+    const raw = reply(input);
+    assert.equal(
+      compose(raw, undefined, [], []).agent?.tests[1].input,
+      JSON.stringify(input),
+    );
+    assert.equal(specSchema.safeParse(JSON.parse(raw).agent).success, false);
+  }
+  for (const input of [null, undefined, "a".repeat(12001)])
+    assert.throws(() => compose(reply(input), undefined, [], []));
+  for (const contains of ["", "  ", "x".repeat(1001)])
+    assert.throws(() => compose(reply("", contains), undefined, [], []));
+});
 test("Proposals preserve revision checks, pin copies and never authorize a tool", () => {
   const data = JSON.stringify({
     reply: "Review",

@@ -38,7 +38,7 @@ async function submit(input: string, approval?: object) {
       ' · ' +
       (version ? 'v' + version : t('Draft', '草稿'))
     "
-    wide
+    layout="chat"
     @close="emit('close')"
   >
     <Conversation

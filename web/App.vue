@@ -42,7 +42,7 @@ import {
   Settings2,
 } from "@lucide/vue";
 import type { Agent, Run, Item } from "../shared/spec.ts";
-import { api, zh, t, download } from "./client.ts";
+import { api, zh, t, download, showInput } from "./client.ts";
 import {
   ws,
   modals,
@@ -761,7 +761,7 @@ onUnmounted(() => {
               <span
                 >{{ r.name }} ·
                 {{ r.version ? "v" + r.version : t("Draft", "草稿")
-                }}<small class="clamp">{{ r.input }}</small></span
+                }}<small class="clamp">{{ showInput(r.input) }}</small></span
               ><small>{{ when(r.created) }} · {{ r.status }} ↗</small>
             </button>
             <p v-if="!records.length">
@@ -796,6 +796,7 @@ onUnmounted(() => {
       />
       <Popup
         v-if="dialog === 'import'"
+        :layout="imported ? 'review' : undefined"
         :title="t('Import agent', '导入应用')"
         @close="
           dialog = '';
@@ -803,26 +804,36 @@ onUnmounted(() => {
           error = '';
         "
       >
-        <div class="stack">
-          <FileDrop json :apply="readAgent" />
-          <div v-if="imported" class="stack">
-            <h3>{{ imported.name }}</h3>
-            <p>{{ imported.description }}</p>
-            <details>
-              <summary>
-                {{ t("Review agent definition", "核对应用内容") }}
-              </summary>
-              <pre>{{ JSON.stringify(imported, null, 2) }}</pre>
-            </details>
+        <div :class="{ 'review-grid': imported }">
+          <div class="stack" :class="{ surface: imported }">
+            <FileDrop json :apply="readAgent" />
+            <div v-if="imported" class="stack">
+              <h3>{{ imported.name }}</h3>
+              <p>{{ imported.description }}</p>
+              <div class="flow">
+                <span class="tag">{{
+                  imported.mode === "model" ? t("Model", "模型") : "QuickJS"
+                }}</span>
+                <span class="tag"
+                  >MCP · {{ imported.tool || t("No tool", "不使用工具") }}</span
+                >
+              </div>
+              <h4>transform.ts</h4>
+              <pre>{{ imported.source }}</pre>
+            </div>
+            <p>
+              {{
+                t(
+                  "Import creates an editable draft. Review the code before running it.",
+                  "导入后将创建可编辑的草稿。运行前请核对代码和工具配置。",
+                )
+              }}
+            </p>
           </div>
-          <p>
-            {{
-              t(
-                "Import creates an editable draft. Review the code before running it.",
-                "导入后将创建可编辑的草稿。运行前请核对代码和工具配置。",
-              )
-            }}
-          </p>
+          <section v-if="imported" class="surface stack">
+            <h3>{{ t("Review agent definition", "核对应用内容") }}</h3>
+            <pre>{{ JSON.stringify(imported, null, 2) }}</pre>
+          </section>
         </div>
         <template #footer
           ><a-button

@@ -9,6 +9,8 @@ import {
 } from "ant-design-vue";
 import {
   ArrowLeft,
+  Maximize2,
+  Minimize2,
   Plus,
   Paperclip,
   History,
@@ -34,7 +36,7 @@ import {
   type Release,
   type Item,
 } from "../shared/spec.ts";
-import { t, api, streamStudio, copy, download } from "./client.ts";
+import { t, showInput, api, streamStudio, copy, download } from "./client.ts";
 import {
   perform,
   busy,
@@ -60,6 +62,12 @@ import RunResult from "./RunResult.vue";
 const props = defineProps<{ open: Open }>();
 const emit = defineEmits<{ close: [] }>();
 const manual = !!props.open.manual;
+const expanded = ref(false);
+const expandLabel = computed(() =>
+  expanded.value
+    ? t("Restore split view", "还原分栏")
+    : t("Expand panel", "展开面板"),
+);
 const agent = ref<Agent>(),
   project = ref<Project>(),
   spec = ref<Spec>(copy(initial));
@@ -503,7 +511,7 @@ function review() {
         {{ bundle ? t("Results", "任务成果") : t("Live preview", "实时预览") }}
       </button>
     </div>
-    <div class="studio-body" :class="{ right: pane === 'right' }">
+    <div class="studio-body" :class="{ right: pane === 'right', expanded }">
       <section
         class="development"
         v-if="!manual"
@@ -805,29 +813,40 @@ function review() {
         </form>
       </section>
       <section class="inspector" :aria-label="t('Live preview', '实时预览')">
-        <nav class="inspector-nav" v-if="bundle">
-          <button aria-pressed="true" @click="switchTab('results')">
-            <Layers />{{ t("Results", "任务成果") }}
-          </button>
-          <button class="push" :disabled="busy" @click="dialog = 'discard'">
-            {{ t("Discard", "放弃候选") }}
-          </button>
-        </nav>
-        <nav v-else class="inspector-nav">
-          <template v-for="item in tabs" :key="item.id"
-            ><button
-              v-if="
-                agent ||
-                (manual && ['config', 'source'].includes(item.id)) ||
-                (!manual && item.id === 'preview')
-              "
-              :aria-pressed="tab === item.id"
-              @click="item.id === 'review' ? review() : switchTab(item.id)"
+        <div class="inspector-head">
+          <nav class="inspector-nav" v-if="bundle">
+            <button aria-pressed="true" @click="switchTab('results')">
+              <Layers />{{ t("Results", "任务成果") }}
+            </button>
+            <button class="push" :disabled="busy" @click="dialog = 'discard'">
+              {{ t("Discard", "放弃候选") }}
+            </button>
+          </nav>
+          <nav v-else class="inspector-nav">
+            <template v-for="item in tabs" :key="item.id"
+              ><button
+                v-if="
+                  agent ||
+                  (manual && ['config', 'source'].includes(item.id)) ||
+                  (!manual && item.id === 'preview')
+                "
+                :aria-pressed="tab === item.id"
+                @click="item.id === 'review' ? review() : switchTab(item.id)"
+              >
+                <component :is="item.icon" />{{ item.label }}
+              </button></template
             >
-              <component :is="item.icon" />{{ item.label }}
-            </button></template
+          </nav>
+          <button
+            v-if="!manual"
+            class="icon panel-size"
+            :aria-label="expandLabel"
+            :title="expandLabel"
+            @click="expanded = !expanded"
           >
-        </nav>
+            <Minimize2 v-if="expanded" /><Maximize2 v-else />
+          </button>
+        </div>
         <div v-if="bundle" class="scroll stack">
           <Proposal :bundle="bundle" :agent="agent" />
           <div>
@@ -869,19 +888,26 @@ function review() {
           />
         </template>
         <div v-else :key="tab" class="scroll">
-          <fieldset :disabled="busy || pending" class="stack">
+          <fieldset
+            :disabled="busy || pending"
+            class="stack"
+            :class="{ 'source-workspace': tab === 'source' }"
+          >
             <template v-if="tab === 'config'"
               ><AgentForm v-model="spec" :locked="busy || pending"
             /></template>
             <template v-else-if="tab === 'source'"
-              ><label
-                >transform.ts<textarea
-                  v-model="spec.source"
-                  class="code"
-                  rows="20"
-                  spellcheck="false"
-                ></textarea>
-              </label>
+              ><div class="line">
+                <label for="source-code" class="flow"
+                  ><CodeXml />transform.ts</label
+                ><small>TypeScript</small>
+              </div>
+              <textarea
+                id="source-code"
+                v-model="spec.source"
+                class="code"
+                spellcheck="false"
+              ></textarea>
               <p>
                 {{
                   t(
@@ -900,41 +926,58 @@ function review() {
                   ><Plus />{{ t("New case", "新增样例") }}</a-button
                 >
               </div>
-              <article
-                class="surface stack"
-                v-for="(s, i) in spec.tests"
-                :key="i"
-              >
-                <div class="line">
-                  <strong>{{ t("Case", "样例") }} {{ i + 1 }}</strong
-                  ><span
-                    v-if="!dirty && checks[i]"
-                    class="tag"
-                    :class="{ green: checks[i]?.status === 'passed' }"
-                    >{{ checks[i]?.status }}</span
-                  ><button
-                    class="icon"
-                    :aria-label="t('Remove case ', '删除样例 ') + (i + 1)"
-                    @click="spec.tests.splice(i, 1)"
-                  >
-                    <Trash2 />
-                  </button>
-                </div>
-                <label
-                  >{{ t("Input", "试跑输入")
-                  }}<textarea rows="2" v-model="s.input"></textarea>
-                </label>
-                <label
-                  >{{ t("Output contains", "输出包含")
-                  }}<textarea rows="1" v-model="s.contains"></textarea>
-                </label>
-                <template v-if="!dirty && checks[i]"
-                  ><RunResult :run="checks[i]!" /><template
-                    v-if="compareRun(checks[i]!)"
-                    ><strong>{{ t("Live comparison", "线上对照") }}</strong
-                    ><RunResult :run="compareRun(checks[i]!)!" /></template
-                ></template>
-              </article>
+              <div class="case-grid" v-if="spec.tests.length">
+                <article
+                  class="surface stack"
+                  v-for="(s, i) in spec.tests"
+                  :key="i"
+                >
+                  <div class="line">
+                    <strong>{{ t("Case", "样例") }} {{ i + 1 }}</strong
+                    ><span
+                      v-if="!dirty && checks[i]"
+                      class="tag"
+                      :class="{ green: checks[i]?.status === 'passed' }"
+                      >{{ checks[i]?.status }}</span
+                    ><button
+                      class="icon"
+                      :aria-label="t('Remove case ', '删除样例 ') + (i + 1)"
+                      @click="spec.tests.splice(i, 1)"
+                    >
+                      <Trash2 />
+                    </button>
+                  </div>
+                  <label
+                    >{{ t("Input", "试跑输入")
+                    }}<textarea
+                      rows="2"
+                      v-model="s.input"
+                      maxlength="12000"
+                      :placeholder="
+                        t('Leave blank to test empty input', '留空将测试空输入')
+                      "
+                    ></textarea>
+                    <small v-if="!s.input.trim()">{{
+                      showInput(s.input)
+                    }}</small>
+                  </label>
+                  <label
+                    >{{ t("Output contains", "输出包含")
+                    }}<textarea
+                      rows="1"
+                      v-model="s.contains"
+                      maxlength="1000"
+                      required
+                    ></textarea>
+                  </label>
+                  <template v-if="!dirty && checks[i]"
+                    ><RunResult :run="checks[i]!" /><template
+                      v-if="compareRun(checks[i]!)"
+                      ><strong>{{ t("Live comparison", "线上对照") }}</strong
+                      ><RunResult :run="compareRun(checks[i]!)!" /></template
+                  ></template>
+                </article>
+              </div>
               <a-checkbox
                 v-if="
                   agent?.active &&
@@ -965,58 +1008,69 @@ function review() {
             </template>
             <template v-else-if="tab === 'review'">
               <h2>{{ t("Release review", "发布评审") }}</h2>
-              <div class="surface stack">
-                <h3>{{ spec.name }} · r{{ agent?.revision }}</h3>
-                <p>{{ spec.description }}</p>
-                <p>
-                  {{ spec.mode === "model" ? ws.model : "QuickJS" }} ·
-                  {{ spec.skills.length }} Skills ·
-                  {{ spec.context?.length || 0 }}
-                  {{ t("references", "份资料") }} · MCP {{ spec.tool || "—" }}
-                </p>
-                <details>
-                  <summary>
-                    {{ t("Review definition", "核对应用内容") }}
-                  </summary>
-                  <pre>{{ JSON.stringify(spec, null, 2) }}</pre>
-                </details>
+              <div class="review-grid">
+                <div class="surface stack">
+                  <h3>{{ spec.name }} · r{{ agent?.revision }}</h3>
+                  <p>{{ spec.description }}</p>
+                  <p>
+                    {{ spec.mode === "model" ? ws.model : "QuickJS" }} ·
+                    {{ spec.skills.length }} Skills ·
+                    {{ spec.context?.length || 0 }}
+                    {{ t("references", "份资料") }} · MCP {{ spec.tool || "—" }}
+                  </p>
+                  <template v-if="spec.mode === 'model'">
+                    <h4>{{ t("Instructions", "运行指令") }}</h4>
+                    <pre>{{ spec.instructions }}</pre>
+                  </template>
+                  <h4>transform.ts</h4>
+                  <pre>{{ spec.source }}</pre>
+                  <details>
+                    <summary>
+                      {{ t("Review definition", "核对应用内容") }}
+                    </summary>
+                    <pre>{{ JSON.stringify(spec, null, 2) }}</pre>
+                  </details>
+                </div>
+                <section class="stack">
+                  <h3>{{ t("Run results", "试跑结果") }}</h3>
+                  <p v-if="!ready" class="alert">
+                    {{
+                      dirty
+                        ? t(
+                            "Draft changed. Save and retest.",
+                            "草稿已变化，请保存并重新试跑。",
+                          )
+                        : t(
+                            "Pass all samples or run a preview if there are no automatic tests.",
+                            "请通过全部业务样例。无自动样例或绑定工具时，请先完成一次预览。",
+                          )
+                    }}
+                  </p>
+                  <template v-if="!dirty"
+                    ><template v-for="r in proof.filter(Boolean)" :key="r!.id"
+                      ><article class="surface stack">
+                        <strong>{{ showInput(r!.input) }}</strong><RunResult
+                          :run="r!"
+                        /></article></template
+                  ></template>
+                  <a-checkbox
+                    v-model:checked="reviewed"
+                    :disabled="!ready || busy"
+                    >{{
+                      t(
+                        "I reviewed the runs and changes",
+                        "我已核对试跑结果和本次变更",
+                      )
+                    }}</a-checkbox
+                  >
+                  <a-button
+                    type="primary"
+                    :disabled="!ready || !reviewed || busy"
+                    @click="perform(() => publish())"
+                    >{{ t("Prepare snapshot", "确认并准备发布快照") }}</a-button
+                  >
+                </section>
               </div>
-              <p v-if="!ready" class="alert">
-                {{
-                  dirty
-                    ? t(
-                        "Draft changed. Save and retest.",
-                        "草稿已变化，请保存并重新试跑。",
-                      )
-                    : t(
-                        "Pass all samples or run a preview if there are no automatic tests.",
-                        "请通过全部业务样例。无自动样例或绑定工具时，请先完成一次预览。",
-                      )
-                }}
-              </p>
-              <template v-if="!dirty"
-                ><template v-for="r in proof.filter(Boolean)" :key="r!.id"
-                  ><article class="surface stack">
-                    <strong>{{ r!.input }}</strong><RunResult
-                      :run="r!"
-                    /></article></template
-              ></template>
-              <a-checkbox
-                v-model:checked="reviewed"
-                :disabled="!ready || busy"
-                >{{
-                  t(
-                    "I reviewed the runs and changes",
-                    "我已核对试跑结果和本次变更",
-                  )
-                }}</a-checkbox
-              >
-              <a-button
-                type="primary"
-                :disabled="!ready || !reviewed || busy"
-                @click="perform(() => publish())"
-                >{{ t("Prepare snapshot", "确认并准备发布快照") }}</a-button
-              >
             </template>
             <template v-else-if="tab === 'versions'">
               <h2>{{ t("Versions & releases", "版本与发布") }}</h2>
@@ -1111,6 +1165,7 @@ function review() {
     </Popup>
     <Popup
       v-else-if="dialog"
+      :layout="dialog === 'save' ? 'review' : undefined"
       :title="
         dialog === 'save'
           ? t('Review and save', '核对并保存')

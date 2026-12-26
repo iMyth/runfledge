@@ -4,6 +4,12 @@ export const zh = ref(
   (localStorage.getItem("lang") || navigator.language).startsWith("zh"),
 );
 export const t = (en: string, cn: string) => (zh.value ? cn : en);
+export function showInput(value: string) {
+  if (value === "") return t("Empty input", "空输入");
+  if (!value.trim())
+    return t("Whitespace only", "仅空白字符") + " × " + value.length;
+  return value.trim() === value ? value : JSON.stringify(value);
+}
 export async function api<T>(
   path: string,
   body?: unknown,

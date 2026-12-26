@@ -12,6 +12,7 @@ import { busy, perform } from "./state.ts";
 import { t } from "./client.ts";
 const props = defineProps<{
   json?: boolean;
+  compact?: boolean;
   apply: (file: LocalFile) => void | Promise<void>;
 }>();
 const picker = ref<HTMLInputElement>(),
@@ -32,6 +33,7 @@ function drop(e: DragEvent) {
   const files = e.dataTransfer?.files;
   if (files?.length) perform(() => choose(files));
 }
+defineExpose({ drop });
 </script>
 <template>
   <div class="file-zone">
@@ -47,14 +49,26 @@ function drop(e: DragEvent) {
     <button
       type="button"
       class="drop"
-      :class="{ dragging, loaded: !!loaded }"
+      :class="{ dragging, compact, loaded: !!loaded && !compact }"
+      :title="
+        compact
+          ? loaded?.name ||
+            t(
+              'Drop a Markdown or TXT file anywhere in the editor',
+              '可将 Markdown 或 TXT 文件拖入编辑区',
+            )
+          : undefined
+      "
       :disabled="busy"
       @click="picker?.click()"
       @dragover.prevent="dragging = true"
       @dragleave="dragging = false"
       @drop.stop.prevent="drop"
     >
-      <template v-if="loaded"
+      <template v-if="compact"
+        ><CloudUpload />{{ t("Import file", "导入文件") }}</template
+      >
+      <template v-else-if="loaded"
         ><span class="file-icon"
           ><FileJson v-if="json" /><FileText v-else /></span
         ><span class="file-info"
@@ -149,6 +163,14 @@ button.drop.dragging {
 .pick {
   color: var(--blue);
   font-weight: 500;
+  white-space: nowrap;
+}
+.drop.compact {
+  flex-direction: row;
+  padding: 5px 11px;
+  min-height: 34px;
+  border-radius: 6px;
+  color: var(--blue);
   white-space: nowrap;
 }
 .drop.loaded {

@@ -4,7 +4,7 @@ import { Button as AButton } from "ant-design-vue";
 import { Bot, MessageSquareText, FlaskConical } from "@lucide/vue";
 import type { Run, Spec } from "../shared/spec.ts";
 import { busy, error, perform, when, useThread } from "./state.ts";
-import { t, running } from "./client.ts";
+import { t, running, showInput } from "./client.ts";
 import SendButton from "./SendButton.vue";
 import Popup from "./Popup.vue";
 import Markdown from "./Markdown.vue";
@@ -69,7 +69,7 @@ watch(thread, () => scroll(true));
         <p>{{ spec.description }}</p>
       </div>
       <article class="turn" v-for="r of rows" :key="r.id">
-        <div class="bubble">{{ r.input }}</div>
+        <div class="bubble">{{ showInput(r.input) }}</div>
         <div class="identity">
           <Bot />{{ r.name }}
           <small
@@ -107,7 +107,9 @@ watch(thread, () => scroll(true));
     <form v-if="!readOnly" class="composer" @submit.prevent="begin">
       <div v-if="!rows.length && !sending" class="suggestions">
         <button
-          v-for="(s, i) in spec.tests.slice(0, 3)"
+          v-for="(s, i) in spec.tests
+            .filter((s) => s.input.trim() && s.input.trim() === s.input)
+            .slice(0, 3)"
           :key="i"
           type="button"
           @click="input = s.input"

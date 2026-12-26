@@ -49,6 +49,8 @@ The Studio endpoint normally returns a project. With `Accept: text/event-stream`
 
 Library kinds are `knowledge`, `prompt`, `skill` and `mcp`. MCP notes do not configure a tool. The original `/design` and `/skills` routes are retained for compatibility.
 
+A test case requires a string `input` of up to 12,000 characters. Tests preserve whitespace and accept `""` for empty-input scenarios. The expected `contains` substring remains mandatory. Studio goals and direct chat or preview messages still require non-blank text.
+
 A draft run requires `target: "draft"`, `input` and `revision`. A tool run additionally requires the current revision and `approval` containing the exact `tool` name and an `arguments` object. Review those arguments with the operator before sending the request. Every POST can create new work. Reconnect using a GET with the run ID.
 
 To continue a live chat, send `parent` with the previous completed live run ID for that agent. It pins the conversation to the original release. Include `compare: true` on draft tests to enqueue each test followed by its live counterpart. The counterpart's `comparison` references the draft run.

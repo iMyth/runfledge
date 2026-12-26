@@ -276,6 +276,56 @@ test("session, drafts, optimistic concurrency, immutable releases and queued wor
     (await request("GET", "agents/" + saved.agent + "/releases")).length,
     0,
   );
+  // Blank input is a valid boundary case only through the saved test runner.
+  const boundary = {
+    ...initial,
+    source: 'function transform(input:string){return "len="+input.length}',
+    tests: [
+      { input: "abc", contains: "len=3" },
+      { input: "", contains: "len=0" },
+      { input: "  ", contains: "len=2" },
+    ],
+  };
+  const [boundaryTask] =
+    await db`insert into projects(title, turns, pending) values('Boundary','[]',${db.json({ agent: boundary, resources: [] })}) returning id`;
+  const draft = await request(
+    "POST",
+    "studio/" + boundaryTask.id + "/confirm",
+    { generation: 1 },
+  );
+  const base = "agents/" + draft.agent;
+  const { ids } = await request("POST", base + "/runs", {
+    target: "test",
+    revision: 1,
+  });
+  while (await work(db)) {}
+  const results = await Promise.all(ids.map(run));
+  assert.deepEqual(
+    results.map((r) => r.input),
+    ["abc", "", "  "],
+  );
+  assert.ok(results.every((r) => r.status === "passed"));
+  await request(
+    "POST",
+    base + "/releases",
+    { revision: 1, prepare: true, evidence: [ids[0]] },
+    400,
+  );
+  const snapshot = await request("POST", base + "/releases", {
+    revision: 1,
+    prepare: true,
+    evidence: ids,
+  });
+  assert.equal(snapshot.active, null);
+  assert.deepEqual(snapshot.spec.tests, boundary.tests);
+  await request("POST", "studio", { goal: "  " }, 400);
+  await request(
+    "POST",
+    base + "/runs",
+    { target: "draft", input: " ", revision: 2 },
+    400,
+  );
+  await request("POST", base + "/runs", { target: "live", input: "" }, 400);
   await db`update runs set status='running' where id=${first.ids[0]}`;
   await initialize(db);
   assert.equal((await run(first.ids[0])).status, "failed");

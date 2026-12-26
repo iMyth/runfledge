@@ -1,20 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import Markdown from "./Markdown.vue";
-import { Segmented as ASegmented } from "ant-design-vue";
-import FileDrop from "./FileDrop.vue";
-import type { LocalFile } from "./files.ts";
-import {
-  Button as AButton,
-  Input as AInput,
-  Textarea as ATextarea,
-} from "ant-design-vue";
+import MarkdownEditor from "./MarkdownEditor.vue";
+import { Button as AButton, Input as AInput } from "ant-design-vue";
 import { Plus, BookOpen, FileText, Plug, ScrollText } from "@lucide/vue";
 import type { Item } from "../shared/spec.ts";
 import { t, api, copy } from "./client.ts";
 import { ws, busy, perform, kinds, reload, error, message } from "./state.ts";
 import Popup from "./Popup.vue";
-const view = ref("edit");
+const icons = {
+  knowledge: BookOpen,
+  skill: ScrollText,
+  prompt: FileText,
+  mcp: Plug,
+};
 const props = defineProps<{ kind: Item["kind"]; filter: string }>();
 const item = ref<Item>(),
   removing = ref(false);
@@ -27,9 +25,21 @@ const items = computed(() =>
         .includes(props.filter.toLowerCase()),
   ),
 );
+
+const title = computed(
+  () =>
+    (item.value?.revision ? t("Edit", "编辑") : t("New", "新增")) +
+    " · " +
+    kinds.value[props.kind],
+);
+function nameFromFile(filename: string) {
+  if (item.value && !item.value.name)
+    item.value.name = filename
+      .replace(/\.(md|markdown|txt)$/i, "")
+      .slice(0, 80);
+}
 function edit(value?: Item) {
   removing.value = false;
-  view.value = "edit";
   item.value = value
     ? copy(value)
     : { kind: props.kind, name: "", text: "", revision: 0 };
@@ -43,14 +53,9 @@ async function save() {
     "资源库已更新，已绑定的副本不受影响。",
   );
 }
-function read(file: LocalFile) {
-  if (!item.value) return;
-  item.value.text = file.text;
-  view.value = "edit";
-  if (!item.value.name)
-    item.value.name = file.name
-      .replace(/\.(md|markdown|txt)$/i, "")
-      .slice(0, 80);
+function close() {
+  item.value = undefined;
+  error.value = "";
 }
 </script>
 <template>
@@ -83,16 +88,7 @@ function read(file: LocalFile) {
     <article v-for="r in items" :key="r.name" class="card">
       <div class="line">
         <div class="symbol">
-          <component
-            :is="
-              {
-                knowledge: BookOpen,
-                skill: ScrollText,
-                prompt: FileText,
-                mcp: Plug,
-              }[kind]
-            "
-          />
+          <component :is="icons[kind]" />
         </div>
         <span class="tag">r{{ r.revision }}</span>
       </div>
@@ -118,93 +114,114 @@ function read(file: LocalFile) {
       )
     }}
   </p>
-  <Popup
-    v-if="item"
-    :title="
-      (removing
-        ? t('Remove', '移除')
-        : item.revision
-          ? t('Edit', '编辑')
-          : t('New', '新增')) +
-      ' · ' +
-      kinds[kind]
+  <MarkdownEditor
+    v-if="item && !removing"
+    v-model="item.text"
+    :title="title"
+    :label="
+      kind === 'mcp'
+        ? t('Tool notes and arguments', '工具说明与参数示例')
+        : t('Content', '正文')
     "
-    @close="
-      item = undefined;
-      error = '';
-    "
+    :autofocus="!!item.revision"
+    allow-import
+    @import="nameFromFile"
+    @close="close"
   >
-    <div class="stack">
-      <p v-if="removing">
-        {{ item.name }} ·
-        {{ t("Attached copies will be kept.", "已绑定的副本仍会保留。") }}
-      </p>
-      <template v-else>
-        <FileDrop :apply="read" />
-        <label
-          >{{ t("Name", "名称")
-          }}<a-input
-            v-model:value="item.name"
-            :placeholder="t('Resource name', '填写资源名称')"
-            :maxlength="80"
-            :disabled="busy || !!item.revision"
-        /></label>
-        <div class="line">
-          <label for="resource-text">{{
-            kind === "mcp"
-              ? t("Tool notes and arguments", "工具说明与参数示例")
-              : t("Content", "正文")
-          }}</label>
-          <a-segmented
-            v-model:value="view"
-            :options="[
-              { label: t('Edit', '编辑'), value: 'edit' },
-              { label: t('Preview', '预览'), value: 'preview' },
-            ]"
-          />
-        </div>
-        <a-textarea
-          v-if="view === 'edit'"
-          id="resource-text"
-          v-model:value="item.text"
-          :rows="8"
-          :maxlength="12000"
+    <template #heading>
+      <div class="document-name">
+        <component :is="icons[kind]" />
+        <h1>{{ title }}</h1>
+        <template v-if="item.revision">
+          <strong :title="item.name">{{ item.name }}</strong>
+          <span class="tag">r{{ item.revision }}</span>
+        </template>
+        <a-input
+          v-else
+          v-model:value="item.name"
+          autofocus
+          :aria-label="t('Name', '名称')"
+          :placeholder="t('Resource name', '填写资源名称')"
+          :maxlength="80"
           :disabled="busy"
-          :placeholder="
-            t(
-              'Import a file above or type here…',
-              '导入文件后可在这里编辑，也可以直接输入…',
-            )
-          "
         />
-        <div v-else class="markdown-preview">
-          <Markdown v-if="item.text.trim()" :text="item.text" />
-          <p v-else>{{ t("Nothing to preview yet", "暂无可预览的内容") }}</p>
-        </div>
-        <small class="count"
-          >{{ item.text.length.toLocaleString() }} / 12,000</small
-        >
-      </template>
-    </div>
-    <template #footer
-      ><a-button
-        autofocus
-        :disabled="busy"
-        @click="
-          item = undefined;
-          error = '';
-        "
-        >{{ t("Cancel", "取消") }}</a-button
-      ><a-button
+      </div>
+    </template>
+    <template #actions>
+      <a-button class="push" :disabled="busy" @click="close()">{{
+        t("Cancel", "取消")
+      }}</a-button>
+      <a-button
         type="primary"
-        :danger="removing"
         :loading="busy"
         :disabled="!item.name.trim() || !item.text.trim()"
         @click="perform(save)"
-        >{{
-          removing ? t("Confirm removal", "确认移除") : t("Save", "保存")
-        }}</a-button
-      ></template
+        >{{ t("Save", "保存") }}</a-button
+      >
+    </template>
+  </MarkdownEditor>
+  <Popup
+    v-else-if="item"
+    :title="t('Remove', '移除') + ' · ' + kinds[kind]"
+    @close="close"
+  >
+    <p>
+      {{ item.name }} ·
+      {{ t("Attached copies will be kept.", "已绑定的副本仍会保留。") }}
+    </p>
+    <template #footer
+      ><a-button autofocus :disabled="busy" @click="close">{{
+        t("Cancel", "取消")
+      }}</a-button
+      ><a-button type="primary" danger :loading="busy" @click="perform(save)">{{
+        t("Confirm removal", "确认移除")
+      }}</a-button></template
     >
   </Popup>
 </template>
+
+<style scoped>
+.document-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+  gap: 12px;
+}
+.document-name > svg {
+  color: var(--blue);
+  width: 21px;
+  height: 21px;
+}
+.document-name h1,
+.document-name .tag {
+  flex: none;
+}
+.document-name strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 400;
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 16px;
+  margin-inline-start: 4px;
+}
+.document-name .ant-input {
+  min-width: 0;
+  max-width: 34em;
+}
+@media (max-width: 760px) {
+  .document-name {
+    gap: 6px;
+  }
+  .document-name h1,
+  .document-name .tag {
+    display: none;
+  }
+  .document-name strong {
+    border: 0;
+    padding: 0;
+    font-weight: 600;
+  }
+}
+</style>

@@ -170,18 +170,6 @@
 .markdown :is(.hljs-number, .hljs-literal, .hljs-built_in) {
   color: light-dark(#9a4b10, #ffb67a);
 }
-.markdown-preview {
-  padding: 14px 16px;
-  min-height: 180px;
-  max-height: 45dvh;
-  overflow: auto;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.markdown-preview + .count {
-  margin-top: 0;
-}
 .stream.writing .markdown > p:last-child:after {
   content: "";
   display: inline-block;

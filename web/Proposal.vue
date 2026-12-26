@@ -2,12 +2,12 @@
 import Markdown from "./Markdown.vue";
 import type { Bundle, Agent } from "../shared/spec.ts";
 import { ws, keyOf, kinds } from "./state.ts";
-import { t } from "./client.ts";
+import { t, showInput } from "./client.ts";
 defineProps<{ bundle: Bundle; agent?: Agent; expanded?: boolean }>();
 const before = (key: string) => ws.value.library.find((r) => keyOf(r) === key);
 </script>
 <template>
-  <div class="stack">
+  <div class="stack proposal">
     <article
       class="surface stack"
       v-for="r in bundle.resources"
@@ -52,23 +52,28 @@ const before = (key: string) => ws.value.library.find((r) => keyOf(r) === key);
       <p>{{ bundle.agent.description }}</p>
       <details :open="expanded">
         <summary>{{ t("Agent details", "Agent 详情") }}</summary>
-        <div v-for="field of ['instructions', 'source'] as const" :key="field">
-          <h4>
-            {{
-              field === "source"
-                ? "transform.ts"
-                : t("Instructions", "运行指令")
-            }}
-          </h4>
-          <details v-if="agent && agent.spec[field] !== bundle.agent[field]">
-            <summary>{{ t("Compare original", "对照原文") }}</summary>
-            <pre>{{ agent.spec[field] }}</pre>
-          </details>
-          <pre>{{ bundle.agent[field] }}</pre>
+        <div class="review-grid">
+          <div
+            v-for="field of ['instructions', 'source'] as const"
+            :key="field"
+          >
+            <h4>
+              {{
+                field === "source"
+                  ? "transform.ts"
+                  : t("Instructions", "运行指令")
+              }}
+            </h4>
+            <details v-if="agent && agent.spec[field] !== bundle.agent[field]">
+              <summary>{{ t("Compare original", "对照原文") }}</summary>
+              <pre>{{ agent.spec[field] }}</pre>
+            </details>
+            <pre>{{ bundle.agent[field] }}</pre>
+          </div>
         </div>
         <h4>{{ t("Tests", "业务样例") }}</h4>
         <p v-for="(s, i) in bundle.agent.tests" :key="i">
-          {{ s.input }} → {{ s.contains }}
+          {{ showInput(s.input) }} → {{ s.contains }}
         </p>
       </details>
       <details

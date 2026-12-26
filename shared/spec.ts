@@ -2,7 +2,16 @@ import { z } from "zod";
 // Avoid probing eval in browsers with a strict Content Security Policy.
 if (typeof window !== "undefined") z.config({ jitless: true });
 const nonEmpty = (length: number) => z.string().trim().min(1).max(length);
-export const inputText = nonEmpty(12000);
+const maxInput = 12000;
+export const inputText = nonEmpty(maxInput);
+// Tests can exercise an empty string and whitespace-sensitive transforms.
+// Do not trim fixtures or weaken validation for chat messages and goals.
+const testCase = z
+  .object({
+    input: z.string().max(maxInput),
+    contains: nonEmpty(1000),
+  })
+  .strict();
 export const skillSchema = z
   .object({ name: nonEmpty(80), text: nonEmpty(12000) })
   .strict();
@@ -19,9 +28,7 @@ export const specSchema = z
     source: nonEmpty(16000),
     skills: z.array(skillSchema).max(6),
     context: z.array(resourceSchema).max(8).optional(),
-    tests: z
-      .array(z.object({ input: inputText, contains: nonEmpty(1000) }).strict())
-      .max(10),
+    tests: z.array(testCase).max(10),
     tool: z
       .string()
       .regex(/^[\w.-]{1,100}$/)
