@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import Markdown from "./Markdown.vue";
+import { Segmented as ASegmented } from "ant-design-vue";
 import FileDrop from "./FileDrop.vue";
 import type { LocalFile } from "./files.ts";
 import {
@@ -12,6 +14,7 @@ import type { Item } from "../shared/spec.ts";
 import { t, api, copy } from "./client.ts";
 import { ws, busy, perform, kinds, reload, error, message } from "./state.ts";
 import Popup from "./Popup.vue";
+const view = ref("edit");
 const props = defineProps<{ kind: Item["kind"]; filter: string }>();
 const item = ref<Item>(),
   removing = ref(false);
@@ -26,6 +29,7 @@ const items = computed(() =>
 );
 function edit(value?: Item) {
   removing.value = false;
+  view.value = "edit";
   item.value = value
     ? copy(value)
     : { kind: props.kind, name: "", text: "", revision: 0 };
@@ -42,6 +46,7 @@ async function save() {
 function read(file: LocalFile) {
   if (!item.value) return;
   item.value.text = file.text;
+  view.value = "edit";
   if (!item.value.name)
     item.value.name = file.name
       .replace(/\.(md|markdown|txt)$/i, "")
@@ -144,23 +149,38 @@ function read(file: LocalFile) {
             :maxlength="80"
             :disabled="busy || !!item.revision"
         /></label>
-        <label
-          >{{
+        <div class="line">
+          <label for="resource-text">{{
             kind === "mcp"
               ? t("Tool notes and arguments", "工具说明与参数示例")
               : t("Content", "正文")
-          }}<a-textarea
-            v-model:value="item.text"
-            :rows="8"
-            :maxlength="12000"
-            :disabled="busy"
-            :placeholder="
-              t(
-                'Import a file above or type here…',
-                '导入文件后可在这里编辑，也可以直接输入…',
-              )
-            "
-        /></label>
+          }}</label>
+          <a-segmented
+            v-model:value="view"
+            :options="[
+              { label: t('Edit', '编辑'), value: 'edit' },
+              { label: t('Preview', '预览'), value: 'preview' },
+            ]"
+          />
+        </div>
+        <a-textarea
+          v-if="view === 'edit'"
+          id="resource-text"
+          v-model:value="item.text"
+          :rows="8"
+          :maxlength="12000"
+          :disabled="busy"
+          :placeholder="
+            t(
+              'Import a file above or type here…',
+              '导入文件后可在这里编辑，也可以直接输入…',
+            )
+          "
+        />
+        <div v-else class="markdown-preview">
+          <Markdown v-if="item.text.trim()" :text="item.text" />
+          <p v-else>{{ t("Nothing to preview yet", "暂无可预览的内容") }}</p>
+        </div>
         <small class="count"
           >{{ item.text.length.toLocaleString() }} / 12,000</small
         >

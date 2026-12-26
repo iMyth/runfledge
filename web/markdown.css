@@ -1,0 +1,193 @@
+.markdown {
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.markdown p {
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+  margin-block: 0 0.8em;
+}
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.15em 0 0.4em;
+  color: var(--fg);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.markdown h1 {
+  font-size: 1.48em;
+}
+.markdown h2 {
+  font-size: 1.28em;
+}
+.markdown h3 {
+  font-size: 1.14em;
+}
+.markdown :is(h4, h5, h6) {
+  font-size: 1.02em;
+}
+.markdown :is(ol, ul) {
+  padding-inline-start: 1.65em;
+  margin-block: 0.45em 0.85em;
+}
+.markdown li + li {
+  margin-top: 0.25em;
+}
+.markdown li > p,
+.markdown li :is(ol, ul) {
+  margin-block: 0.15em;
+}
+.markdown li::marker {
+  color: var(--blue);
+  font-weight: 600;
+}
+.markdown hr {
+  margin: 1.2em 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.markdown blockquote {
+  border-left: 3px solid var(--blue);
+  margin: 0.8em 0;
+  padding: 0.55em 1em;
+  background: color-mix(in srgb, var(--blue) 6%, transparent);
+  border-radius: 0 6px 6px 0;
+}
+.markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+.markdown a {
+  color: var(--blue);
+  text-underline-offset: 3px;
+}
+.markdown :not(pre) > code {
+  font-size: 0.92em;
+  color: var(--fg);
+  padding: 0.1em 0.35em;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.md-table,
+.snippet {
+  margin: 0.85em 0;
+  max-width: 100%;
+  overflow: auto;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+}
+.md-table table {
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+  font-size: 13px;
+}
+.md-table :is(th, td) {
+  border-bottom: 1px solid var(--line);
+  padding: 7px 12px;
+  min-width: 7em;
+  vertical-align: top;
+}
+.md-table th {
+  font-weight: 600;
+  color: var(--fg);
+  background: var(--muted);
+}
+.md-table th:not([align]) {
+  text-align: start;
+}
+.md-table :is(th, td) + :is(th, td) {
+  border-inline-start: 1px solid var(--line);
+}
+.md-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.md-table tbody tr:hover {
+  background: color-mix(in srgb, var(--blue) 4%, transparent);
+}
+.snippet {
+  background: var(--canvas);
+}
+.snippet .line {
+  color: var(--dim);
+  padding: 4px 8px 4px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.snippet pre,
+.snippet code {
+  margin: 0;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.snippet pre:focus-visible,
+.md-table:focus-visible {
+  outline-offset: -2px;
+}
+.snippet img {
+  display: block;
+  padding: 12px;
+  margin: auto;
+  max-width: 100%;
+  height: auto;
+}
+.snippet details {
+  padding: 4px 14px;
+}
+.markdown .math-block,
+.markdown .math-inline {
+  white-space: pre-wrap;
+}
+.markdown .math-block {
+  display: block;
+  text-align: center;
+  max-width: 100%;
+  overflow: auto;
+}
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+.markdown :is(.hljs-comment, .hljs-quote) {
+  color: var(--dim);
+  font-style: italic;
+}
+.markdown :is(.hljs-title, .hljs-attr, .hljs-property) {
+  color: var(--blue);
+}
+.markdown :is(.hljs-keyword, .hljs-tag, .hljs-selector-tag) {
+  color: light-dark(#8d239b, #e4a4fb);
+}
+.markdown :is(.hljs-string, .hljs-addition, .hljs-regexp) {
+  color: var(--green);
+}
+.markdown :is(.hljs-number, .hljs-literal, .hljs-built_in) {
+  color: light-dark(#9a4b10, #ffb67a);
+}
+.markdown-preview {
+  padding: 14px 16px;
+  min-height: 180px;
+  max-height: 45dvh;
+  overflow: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.markdown-preview + .count {
+  margin-top: 0;
+}
+.stream.writing .markdown > p:last-child:after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  background: var(--blue);
+  vertical-align: -0.1em;
+  margin-inline-start: 3px;
+}

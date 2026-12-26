@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Markdown from "./Markdown.vue";
 import type { Bundle, Agent } from "../shared/spec.ts";
 import { ws, keyOf, kinds } from "./state.ts";
 import { t } from "./client.ts";
@@ -27,7 +28,11 @@ const before = (key: string) => ws.value.library.find((r) => keyOf(r) === key);
         <summary>{{ t("Original content", "查看原文") }}</summary>
         <pre>{{ before(keyOf(r))?.text }}</pre>
       </details>
-      <pre>{{ r.text }}</pre>
+      <Markdown :text="r.text" />
+      <details>
+        <summary>{{ t("View source", "查看原文") }}</summary>
+        <pre>{{ r.text }}</pre>
+      </details>
       <p v-if="r.kind === 'mcp'">
         {{
           t(

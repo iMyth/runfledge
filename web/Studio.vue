@@ -52,6 +52,7 @@ import {
 import SendButton from "./SendButton.vue";
 import Popup from "./Popup.vue";
 import Conversation from "./Conversation.vue";
+import Markdown from "./Markdown.vue";
 import Answer from "./Answer.vue";
 import AgentForm from "./AgentForm.vue";
 import Proposal from "./Proposal.vue";
@@ -627,7 +628,7 @@ function review() {
               <Terminal />Agent Studio <small>{{ ws.model }}</small>
             </div>
             <div v-if="partial" class="stream" :class="{ writing: !composing }">
-              {{ partial }}
+              <Markdown :text="partial" streaming />
             </div>
             <p role="status" v-if="!partial || composing">
               {{
@@ -766,8 +767,7 @@ function review() {
                       v-else
                     />
                     <div>
-                      <strong>{{ label }}</strong
-                      ><small>{{
+                      <strong>{{ label }}</strong><small>{{
                         value === "create"
                           ? t(
                               "Propose agents and resources",

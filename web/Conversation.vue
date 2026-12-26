@@ -7,6 +7,7 @@ import { busy, error, perform, when, useThread } from "./state.ts";
 import { t, running } from "./client.ts";
 import SendButton from "./SendButton.vue";
 import Popup from "./Popup.vue";
+import Markdown from "./Markdown.vue";
 import Answer from "./Answer.vue";
 const props = defineProps<{
   spec: Spec;
@@ -84,7 +85,7 @@ watch(thread, () => scroll(true));
           <div v-for="e in r.events" :key="e">{{ e }}</div>
         </details>
         <div class="stream writing" v-if="running(r) && r.output">
-          {{ r.output }}
+          <Markdown :text="r.output" streaming />
         </div>
         <p role="status" v-else-if="running(r)">
           {{ t("Working…", "正在运行…") }}

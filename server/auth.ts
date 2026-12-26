@@ -36,7 +36,7 @@ export function auth(app: FastifyInstance, db: DB) {
   app.addHook("onRequest", async (req, reply) => {
     reply.header(
       "Content-Security-Policy",
-      "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+      "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
     );
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("Cache-Control", "no-store");

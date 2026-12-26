@@ -33,6 +33,7 @@ Open [localhost:4180](http://localhost:4180) and set the owner password immediat
 ## Working in Studio
 
 - **Agent Studio** is the shared AI workspace. Discuss a plan, switch to **Create**, and ask for an agent, test cases and reusable materials. You can resume recent tasks. Replies stream as the model generates them. Confirm proposed changes together or discard them. Saving leaves the live version untouched.
+- **Markdown** works in Studio, chats, proposed resources and the resource editor. Preview tables, lists, equations, syntax-highlighted snippets and supported Mermaid diagrams. Unsupported diagrams stay readable as source. Raw HTML and remote images stay inert.
 - **Resource center** offers manual editing for knowledge documents, skills, prompt templates and MCP setup notes. Drop one UTF-8 Markdown or TXT file at a time, up to 48 KB and 12,000 characters. MCP notes never create a live connection. Attachments in Studio go to the model when you send the message.
 - Open the arrow next to **Create with chat** to configure an agent manually or preview and import a JSON definition. Use **Ctrl+K** or **⌘K** in the workspace to find pages, agents and resources.
 
