@@ -131,3 +131,32 @@ test("Pages keeps changes isolated and refuses stale, model and tool writes", as
   );
   assert.equal(a.spec.name, "新草稿");
 });
+
+test("A missing browser runtime is not recorded as a failed assertion", async () => {
+  const { RuntimeUnavailable } = await import("../web/demo/execute.ts");
+  const db = seed(false);
+  const { request } = workspace(db, false, async () => {
+    throw new RuntimeUnavailable();
+  });
+  const agent = db.agents[0];
+  await assert.rejects(
+    request(
+      "agents/" + agent.id + "/runs",
+      { revision: agent.revision, target: "test" },
+      "POST",
+    ),
+    /runtime could not load/,
+  );
+  assert.equal(db.runs.length, 0);
+  await evaluate(
+    "function transform(){globalThis.demoMarker=1;return 'done'}",
+    "",
+  );
+  assert.equal(
+    await evaluate(
+      "function transform(){return typeof globalThis.demoMarker}",
+      "",
+    ),
+    "undefined",
+  );
+});

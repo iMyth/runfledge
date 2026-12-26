@@ -1,4 +1,9 @@
+import { getQuickJS } from "quickjs-emscripten";
 import { evaluate } from "./transform.ts";
+void getQuickJS().then(
+  () => self.postMessage({ ready: true }),
+  () => self.postMessage({ ready: false }),
+);
 self.onmessage = async ({
   data,
 }: {

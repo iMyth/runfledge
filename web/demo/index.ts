@@ -1,4 +1,4 @@
-import { execute } from "./execute.ts";
+import { execute, warmup } from "./execute.ts";
 import { seed, workspace, type Data, type Goal } from "./workspace.ts";
 const key = "runfledge.pages.v1";
 type Session = ReturnType<typeof workspace>;
@@ -35,7 +35,10 @@ export async function request<T>(
   method: string,
   zh: boolean,
 ): Promise<T> {
-  if (path === "session") return { loggedIn: true, setup: false } as T;
+  if (path === "session") {
+    warmup();
+    return { loggedIn: true, setup: false } as T;
+  }
   if (path === "logout") {
     const reset = () => localStorage.removeItem(key);
     if (navigator.locks) await navigator.locks.request(key, reset);

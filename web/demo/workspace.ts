@@ -1,3 +1,4 @@
+import { RuntimeUnavailable } from "./execute.ts";
 import {
   specSchema,
   inputText,
@@ -293,7 +294,15 @@ export function workspace(db: Data, zh: boolean, execute: Executor) {
               ? t("Assertion passed", "断言通过")
               : t("Expected text not found", "未包含预期文本"),
           );
-      } catch {
+      } catch (error) {
+        if (error instanceof RuntimeUnavailable) {
+          throw Error(
+            t(
+              "The browser runtime could not load. Check your connection and try again.",
+              "浏览器运行环境未加载成功，请检查网络后重试。",
+            ),
+          );
+        }
         row.output = t(
           "Transform failed. Check the TypeScript syntax and execution limits.",
           "执行失败，请检查 TypeScript 语法、运行时间和输出长度。",
