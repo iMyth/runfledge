@@ -1,0 +1,16 @@
+{
+  "format": "runfledge/v1",
+  "name": "Issue triage",
+  "description": "Route bug reports by urgency and suggest the next step.",
+  "mode": "local",
+  "instructions": "Use severity keywords to prioritize a single ticket.",
+  "source": "function transform(input: string): string {\n  if (/data loss|outage|down for all|数据丢失|全站故障/i.test(input)) {\n    return 'P0 · Page the on-call engineer\\n' + input.trim()\n  }\n  if (/error|broken|failed|crash|失败|报错/i.test(input)) {\n    return 'P1 · Request reproduction steps\\n' + input.trim()\n  }\n  return 'P2 · Review in backlog\\n' + input.trim()\n}",
+  "skills": [],
+  "tests": [
+    {
+      "input": "Checkout failed on mobile after the latest deployment.",
+      "contains": "P1"
+    }
+  ],
+  "tool": null
+}

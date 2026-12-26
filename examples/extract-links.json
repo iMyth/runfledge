@@ -1,0 +1,16 @@
+{
+  "format": "runfledge/v1",
+  "name": "Link collector",
+  "description": "Extract unique web links from notes in their original order.",
+  "mode": "local",
+  "instructions": "Collect HTTP links, trim punctuation and remove duplicates.",
+  "source": "function transform(input: string): string {\n  const urls = input.match(/https?:\\/\\/[^\\s<>\"']+/gi) || []\n  return [...new Set(urls.map(url => url.replace(/[.,;:!?)]+$/, '')))].join('\\n') || 'No links found'\n}",
+  "skills": [],
+  "tests": [
+    {
+      "input": "Read https://example.org/docs twice. See https://example.org/docs.",
+      "contains": "https://example.org/docs"
+    }
+  ],
+  "tool": null
+}

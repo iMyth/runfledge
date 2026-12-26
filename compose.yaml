@@ -1,0 +1,48 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: runfledge
+      POSTGRES_HOST_AUTH_METHOD: trust
+    # Only the two containers with access to the private socket can connect.
+    command: ["postgres", "-c", "listen_addresses=", "-c", "unix_socket_directories=/var/run/postgresql"]
+    network_mode: none
+    volumes:
+      - data:/var/lib/postgresql/data
+      - socket:/var/run/postgresql
+      - ./init.sql:/docker-entrypoint-initdb.d/10-role.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U runfledge -d runfledge && test -f /var/lib/postgresql/data/postmaster.pid"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+  app:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:4180:4180"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      HOST: 0.0.0.0
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      MCP_URL: ${MCP_URL:-}
+      MCP_TOKEN: ${MCP_TOKEN:-}
+      MCP_TOOLS: ${MCP_TOOLS:-}
+      RUNFLEDGE_TOKEN: ${RUNFLEDGE_TOKEN:-}
+    volumes:
+      - socket:/var/run/postgresql:ro
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4180/api/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  data:
+  socket:

@@ -1,0 +1,16 @@
+{
+  "format": "runfledge/v1",
+  "name": "Release notes",
+  "description": "Turn conventional commits into a grouped Markdown changelog.",
+  "mode": "local",
+  "instructions": "Group changes by type and keep commit subjects.",
+  "source": "function transform(input: string): string {\n  const groups: Record<string, string[]> = { Added: [], Fixed: [], Other: [] }\n  for (const line of input.split('\\n').filter(s => s.trim())) {\n    const [, type, text] = line.match(/^(\\w+)(?:\\([^)]+\\))?!?:\\s*(.*)$/) ?? []\n    const heading = type === 'feat' ? 'Added' : type === 'fix' ? 'Fixed' : 'Other'\n    groups[heading].push('- ' + (text || line))\n  }\n  return Object.entries(groups).filter(([, lines]) => lines.length)\n    .map(([title, lines]) => '## ' + title + '\\n' + lines.join('\\n')).join('\\n\\n')\n}",
+  "skills": [],
+  "tests": [
+    {
+      "input": "feat: add CSV export\nfix(ui): align buttons\ndocs: clarify setup",
+      "contains": "## Fixed\n- align buttons"
+    }
+  ],
+  "tool": null
+}
