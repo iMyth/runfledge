@@ -2,12 +2,16 @@
 
 **Build agents with AI. Ship them like software.**
 
-[简体中文](README.zh-CN.md) · [Examples](examples/) · [CLI and API](docs/api.md) · [Contributing](CONTRIBUTING.md)
+**[Live demo ↗](https://imyth.github.io/runfledge/)** · [简体中文](README.zh-CN.md) · [Examples](examples/) · [CLI and API](docs/api.md) · [Contributing](CONTRIBUTING.md)
 
 [![CI](https://github.com/iMyth/runfledge/actions/workflows/ci.yml/badge.svg)](https://github.com/iMyth/runfledge/actions/workflows/ci.yml)
 [![Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-6447db)](LICENSE)
 
 RunFledge is a self-hosted workbench for one developer. Describe a task, inspect the generated TypeScript and instructions, then test a draft against examples before switching the live version. Every run keeps a copy of its definition. New conversations use the active version. Existing threads keep their original release.
+
+> **Try it without installing anything.** In the [browser demo](https://imyth.github.io/runfledge/), choose **Create in Studio** → **Weekly report** and send the prompt. Save the draft, run its tests, review the snapshot, activate v1, then choose **Start chat**.
+>
+> Studio starts from built-in templates. QuickJS runs your TypeScript in the browser. Drafts, releases and conversations stay in this browser profile. Use sample data and export any agent you want to keep as JSON. Self-host to connect a model or MCP tools.
 
 ![App development and the resource center](docs/workspace.png)
 

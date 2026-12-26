@@ -2,9 +2,13 @@
 
 **用 AI 创建智能体，像交付软件一样测试、发布和回滚。**
 
-[English](README.md) · [示例](examples/) · [CLI 和 API](docs/api.md) · [参与开发](CONTRIBUTING.md)
+**[在线体验 ↗](https://imyth.github.io/runfledge/)** · [English](README.md) · [示例](examples/) · [CLI 和 API](docs/api.md) · [参与开发](CONTRIBUTING.md)
 
 RunFledge 是面向个人开发者的自托管工作台。你可以用自然语言描述需求，查看生成的 TypeScript 和系统指令，使用样例验证草稿，再手动切换线上版本。每次运行都保留当时的定义，新会话使用当前激活版本，已有会话继续使用原来的版本。
+
+> **免安装，免登录。** 打开[在线体验版](https://imyth.github.io/runfledge/)，点击「在 Studio 中创建」→「项目周报」，发送预填的需求。核对保存后试跑样例，确认发布快照并激活 v1，再点「开始会话」输入工作记录。
+>
+> Studio 使用内置模板起草，QuickJS 在浏览器内执行 TypeScript。草稿、版本和会话仅保存在当前浏览器中。请使用示例数据，需要保留的应用可导出为 JSON。接入真实模型或 MCP 工具请使用自托管版。
 
 ![应用开发与资源中心](docs/workspace.png)
 
