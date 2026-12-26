@@ -1,5 +1,5 @@
 import { ref } from "vue";
-import type { Run } from "../shared/spec.ts";
+import type { Run, StudioFrame, Project } from "../shared/spec.ts";
 export const zh = ref(
   (localStorage.getItem("lang") || navigator.language).startsWith("zh"),
 );
@@ -19,6 +19,48 @@ export async function api<T>(
   const data = await response.json();
   if (!response.ok) throw Error(data.error);
   return data;
+}
+// POST keeps the prompt out of URLs and carries the same request header as other writes.
+export async function streamStudio(
+  body: object,
+  progress: (reply: string, composing: boolean) => void,
+): Promise<Project> {
+  const res = await fetch("/api/studio", {
+    method: "POST",
+    headers: {
+      accept: "text/event-stream",
+      "content-type": "application/json",
+      "x-runfledge": "1",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw Error((await res.json()).error);
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const events = buffer.split("\n\n");
+      buffer = events.pop()!;
+      for (const event of events) {
+        if (!event.startsWith("data:")) continue;
+        const frame: StudioFrame = JSON.parse(event.slice(5));
+        if ("error" in frame) throw Error(frame.error);
+        if ("project" in frame) return frame.project;
+        progress(frame.reply, frame.composing);
+      }
+    }
+    throw Error(
+      t(
+        "Stream interrupted. Check recent tasks before resending.",
+        "连接中断，请先查看最近任务，确认后再发送。",
+      ),
+    );
+  } finally {
+    reader.releaseLock();
+  }
 }
 export const running = (run: Run) => ["queued", "running"].includes(run.status);
 export const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));

@@ -1,0 +1,205 @@
+/* Match the workspace's fade-slide and keep smaller interactions quicker. */
+@keyframes fade-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-30px);
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes zoom-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  }
+  .page {
+    animation: fade-slide 0.3s var(--ease-out);
+  }
+  .shell {
+    transition: grid-template-columns 0.28s var(--ease-out);
+  }
+  .sidebar {
+    transition:
+      transform 0.25s var(--ease-out),
+      visibility 0.25s;
+  }
+  .scrim {
+    transition:
+      opacity 0.22s,
+      visibility 0.22s;
+  }
+  .sidebar span {
+    animation: fade 0.22s ease-out;
+  }
+  .sidebar .caret,
+  .fold svg,
+  .controls .icon svg {
+    transition: transform 0.24s var(--ease-out);
+  }
+  .controls [aria-expanded="true"] svg {
+    transform: rotate(45deg);
+  }
+  .subnav {
+    transition:
+      grid-template-rows 0.26s var(--ease-out),
+      opacity 0.2s;
+  }
+  .tabs > div {
+    animation: rise 0.18s var(--ease-out);
+    transition: background-color 0.2s;
+  }
+  .tabs .icon svg {
+    transition: transform 0.18s;
+  }
+  .tabs .icon:hover svg {
+    transform: rotate(90deg);
+  }
+  button:not(.ant-btn) {
+    transition:
+      background-color 0.16s,
+      color 0.16s,
+      border-color 0.16s,
+      transform 0.14s;
+  }
+  button:not(:disabled, .job, .scrim):active {
+    transform: scale(0.97);
+  }
+  .compose-box,
+  input,
+  textarea,
+  select {
+    transition:
+      border-color 0.2s,
+      box-shadow 0.2s;
+  }
+  .cards article {
+    transition:
+      transform 0.2s var(--ease-out),
+      border-color 0.2s,
+      box-shadow 0.2s;
+  }
+  .cards .symbol,
+  .cards .lucide-arrow-up-right {
+    transition: transform 0.22s var(--ease-out);
+  }
+  .studio,
+  .gate .login {
+    animation: rise 0.25s var(--ease-out);
+  }
+  .inspector > .scroll,
+  .inspector > .conversation,
+  .attachments,
+  .review-prompt,
+  .notice,
+  .alert,
+  .turn:last-child,
+  .answer,
+  .result,
+  .empty {
+    animation: rise 0.2s var(--ease-out);
+  }
+  dialog[open] {
+    animation: zoom-in 0.22s var(--ease-out);
+  }
+  dialog[open]::backdrop {
+    animation: fade 0.22s;
+  }
+  .send[aria-busy="true"] svg,
+  .result .lucide-loader-circle {
+    animation: spin 0.85s linear infinite;
+  }
+  .thread [role="status"]::before {
+    content: "";
+    display: inline-block;
+    vertical-align: -2px;
+    width: 11px;
+    height: 11px;
+    margin-inline-end: 8px;
+    border-radius: 50%;
+    border: 2px solid var(--line);
+    border-top-color: var(--blue);
+    animation: spin 0.75s linear infinite;
+  }
+  @media (hover: hover) {
+    .cards article:hover {
+      transform: translateY(-2px);
+    }
+    .cards article:hover .symbol {
+      transform: scale(1.05);
+    }
+    .cards article:hover .lucide-arrow-up-right {
+      transform: translate(1px, -1px);
+    }
+    .suggestions button:hover {
+      transform: translateY(-1px);
+    }
+  }
+  @media (max-width: 760px) {
+    .studio-body > .inspector,
+    .studio-body > .development {
+      animation: fade 0.18s;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  dialog::backdrop {
+    transition-duration: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+@keyframes reveal-theme {
+  from {
+    clip-path: circle(0 at var(--reveal-x) var(--reveal-y));
+  }
+  to {
+    clip-path: circle(145vmax at var(--reveal-x) var(--reveal-y));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+  ::view-transition-new(root) {
+    animation: reveal-theme 0.45s cubic-bezier(0.22, 0.68, 0.27, 1);
+  }
+}
+@keyframes progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(0.94);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .progress-line {
+    transform-origin: left;
+    animation: progress 3s 0.16s cubic-bezier(0.18, 0.77, 0.25, 0.98) both;
+  }
+}

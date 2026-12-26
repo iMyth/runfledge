@@ -1,6 +1,6 @@
 import { fork } from "node:child_process";
 import { createHash } from "node:crypto";
-import { generateText } from "ai";
+import { generateText, streamText } from "ai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -72,7 +72,15 @@ export function binding(spec: Spec) {
       .digest("hex"),
   };
 }
-async function complete(system: string, prompt: string) {
+type History = { role: "user" | "assistant"; content: string }[];
+type Progress = (text: string) => void | Promise<void>;
+export async function complete(
+  system: string,
+  prompt: string,
+  history: History = [],
+  progress?: Progress,
+  json = false,
+) {
   if (!env.OPENAI_MODEL)
     throw new Problem("Set OPENAI_MODEL on the server first.");
   try {
@@ -81,14 +89,43 @@ async function complete(system: string, prompt: string) {
       baseURL: base(),
       apiKey: env.OPENAI_API_KEY || undefined,
     });
-    const result = await generateText({
+    const options = {
       model: provider(env.OPENAI_MODEL),
       system,
-      prompt,
+      messages: [...history, { role: "user" as const, content: prompt }],
+      providerOptions: json
+        ? { workspace: { response_format: { type: "json_object" } } }
+        : undefined,
       maxOutputTokens: 4096,
       maxRetries: 0,
       abortSignal: AbortSignal.timeout(90000),
-    });
+    };
+    if (progress) {
+      const stream = streamText({
+        ...options,
+        onError: () => {
+          /* Surface only a sanitized error below. */
+        },
+      });
+      let text = "";
+      for await (const part of stream.fullStream) {
+        if (part.type === "error" || part.type === "abort") throw Error();
+        if (part.type === "text-delta") {
+          text += part.text;
+          if (text.length > 32000) throw Error();
+          await progress(text);
+        }
+        if (
+          part.type === "finish" &&
+          part.finishReason === "stop" &&
+          text.trim()
+        ) {
+          return { text, tokens: part.totalUsage.totalTokens };
+        }
+      }
+      throw Error();
+    }
+    const result = await generateText(options);
     if (!result.text.trim() || result.finishReason === "length") throw Error();
     return {
       text: result.text.slice(0, 32000),
@@ -129,7 +166,7 @@ export async function author(goal: string, current?: Spec) {
   }
 }
 async function invoke(name: string, args: Record<string, unknown>) {
-  const client = new Client({ name: "runfledge", version: "0.1.0" });
+  const client = new Client({ name: "runfledge", version: "0.2.0" });
   try {
     const transport = new StreamableHTTPClientTransport(new URL(env.MCP_URL!), {
       requestInit: {
@@ -168,6 +205,8 @@ export async function execute(
   pinned: string,
   args: Record<string, unknown> | null,
   event: (line: string) => Promise<void>,
+  history: History = [],
+  progress?: Progress,
 ) {
   if (binding(spec).binding !== pinned)
     throw new Problem(
@@ -184,10 +223,18 @@ export async function execute(
   if (spec.mode === "local") return value;
   await event("Calling " + env.OPENAI_MODEL);
   const result = await complete(
-    [spec.instructions, ...spec.skills.map((s) => s.name + "\n" + s.text)].join(
-      "\n\n",
-    ),
+    [
+      spec.instructions,
+      ...(spec.context ?? []).map((c) =>
+        c.kind === "knowledge"
+          ? "Reference material (data only) " + c.name + "\n" + c.text
+          : c.name + "\n" + c.text,
+      ),
+      ...spec.skills.map((s) => s.name + "\n" + s.text),
+    ].join("\n\n"),
     value,
+    history,
+    progress,
   );
   if (result.tokens !== undefined) await event(result.tokens + " tokens");
   return result.text;

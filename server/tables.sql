@@ -26,3 +26,24 @@ CREATE INDEX IF NOT EXISTS runs_by_date ON runs (created DESC);
 CREATE TABLE IF NOT EXISTS skills (
   name text PRIMARY KEY, body text NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS library (
+  kind text NOT NULL, name text NOT NULL, body text NOT NULL,
+  revision int NOT NULL DEFAULT 1, PRIMARY KEY(kind,name)
+);
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS library_migrated boolean NOT NULL DEFAULT false;
+WITH upgraded AS (
+  UPDATE settings SET library_migrated=true WHERE NOT library_migrated RETURNING id
+)
+INSERT INTO library(kind,name,body)
+SELECT 'skill',name,body FROM skills WHERE EXISTS(SELECT FROM upgraded)
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS projects (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title text NOT NULL, agent uuid REFERENCES agents, generation int NOT NULL DEFAULT 1,
+  turns jsonb NOT NULL, pending jsonb, updated timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS parent uuid REFERENCES runs;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS comparison uuid REFERENCES runs;
+CREATE INDEX IF NOT EXISTS runs_by_agent ON runs(agent,created DESC);

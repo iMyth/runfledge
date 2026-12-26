@@ -98,6 +98,184 @@ test("session, drafts, optimistic concurrency, immutable releases and queued wor
   assert.equal((await run(third.ids[0])).output, "abc");
   assert.equal((await run(checks.ids[0])).status, "passed");
   assert.equal((await run(checks.ids[1])).status, "failed");
+  // A follow-up remains on v2 after rolling the active version back to v1.
+  const follow = await request("POST", root + "/runs", {
+    target: "live",
+    input: "next",
+    parent: second.ids[0],
+  });
+  await request(
+    "POST",
+    root + "/runs",
+    { target: "live", input: "next", parent: checks.ids[0] },
+    400,
+  );
+  const pairs = await request("POST", root + "/runs", {
+    target: "test",
+    revision: 5,
+    compare: true,
+  });
+  while (await work(db)) {}
+  const messages = await request("GET", "runs/" + follow.ids[0] + "/thread");
+  assert.deepEqual(
+    messages.map((r: { version: number }) => r.version),
+    [2, 2],
+  );
+  assert.equal(messages[1].output, "NEXT");
+  assert.equal(pairs.ids.length, 4);
+  const baseline = await run(pairs.ids[1]);
+  assert.equal(baseline.comparison, pairs.ids[0]);
+  assert.equal(baseline.version, 1);
+  assert.equal(baseline.output, "abc");
+  const review = { revision: 5, prepare: true };
+  await request("POST", root + "/releases", review, 400);
+  await request(
+    "POST",
+    root + "/releases",
+    { ...review, evidence: checks.ids },
+    409,
+  );
+  await request(
+    "POST",
+    root + "/releases",
+    { ...review, evidence: [checks.ids[0]] },
+    409,
+  );
+  await request(
+    "POST",
+    root + "/releases",
+    { ...review, evidence: [pairs.ids[0]] },
+    400,
+  );
+
+  const other = await request("POST", "agents", initial);
+  const path = "agents/" + other.id;
+  const previousTrial = await request("POST", path + "/runs", {
+    revision: 1,
+    target: "draft",
+    input: "first",
+  });
+  const trial = await request("POST", path + "/runs", {
+    revision: 1,
+    target: "draft",
+    input: "trial",
+  });
+  while (await work(db)) {}
+  const proof = await request("GET", path + "/evidence");
+  assert.equal(proof.at(-1).id, trial.ids[0]);
+  await request(
+    "POST",
+    path + "/releases",
+    { revision: 1, prepare: true, evidence: previousTrial.ids },
+    409,
+  );
+  const prepared = await request("POST", path + "/releases", {
+    revision: 1,
+    prepare: true,
+    evidence: trial.ids,
+  });
+  assert.equal(prepared.active, null);
+  await request(
+    "POST",
+    path + "/runs",
+    { target: "live", input: "trial" },
+    400,
+  );
+  const activated = await request("POST", path + "/releases", {
+    revision: 2,
+    activate: 1,
+  });
+  assert.equal(activated.active, 1);
+  await request(
+    "POST",
+    path + "/runs",
+    { target: "live", input: "trial", parent: second.ids[0] },
+    400,
+  );
+  await request("PUT", path, { revision: 3, spec: updated });
+  await request(
+    "POST",
+    path + "/releases",
+    { revision: 4, prepare: true, evidence: trial.ids },
+    409,
+  );
+
+  const note = {
+    name: "Guide",
+    kind: "knowledge",
+    text: "Before",
+    revision: 0,
+  };
+  await request("POST", "library", note);
+  await request("POST", "library", note, 409);
+  const proposal = {
+    resources: [
+      { ...note, name: "New document" },
+      { ...note, revision: 1 },
+    ],
+    agent: initial,
+  };
+  const [task] =
+    await db`insert into projects(title,turns,pending) values('Review','[]',${db.json(proposal)}) returning id`;
+  const confirm = "studio/" + task.id + "/confirm";
+  await request("POST", confirm, { generation: 2 }, 409);
+  await request("POST", "library", { ...note, text: "Updated", revision: 1 });
+  await request("POST", confirm, { generation: 1 }, 409);
+  const unchanged = await request("GET", "workspace");
+  assert.equal(unchanged.library.length, 1);
+  assert.equal(unchanged.library[0].text, "Updated");
+  assert.equal(unchanged.projects[0].proposing, true);
+  assert.equal(unchanged.agents.length, 5);
+  const discarded = await request("POST", confirm, {
+    generation: 1,
+    discard: true,
+  });
+  assert.equal(discarded.pending, null);
+  assert.equal(discarded.agent, null);
+  await request("POST", "library/remove", { ...note, revision: 1 }, 409);
+  await request("POST", "library/remove", { ...note, revision: 2 });
+  const [next] =
+    await db`insert into projects(title,turns,pending) values('Combined save','[]',${db.json({ resources: [note], agent: initial })}) returning id`;
+  const saved = await request("POST", "studio/" + next.id + "/confirm", {
+    generation: 1,
+  });
+  assert.ok(saved.agent);
+  assert.equal(saved.pending, null);
+  assert.equal(
+    (await request("GET", "agents/" + saved.agent + "/releases")).length,
+    0,
+  );
+  await request(
+    "POST",
+    "studio/" + next.id + "/confirm",
+    { generation: 1 },
+    409,
+  );
+  // A direct review request is local. It preserves candidates and requires separate explicit writes.
+  const [pendingTask] =
+    await db`insert into projects(title,turns,pending) values('Review via chat','[]',${db.json({ resources: [], agent: initial })}) returning id`;
+  const command = { goal: "非常好 发布吧", id: pendingTask.id, generation: 1 };
+  const guided = await request("POST", "studio", command);
+  assert.equal(guided.turns[0].action, "review");
+  assert.deepEqual(guided.pending.agent, initial);
+  assert.equal(guided.agent, null);
+  await request("POST", "studio", command, 409);
+  const response = await app.inject({
+    method: "POST",
+    url: "/api/studio",
+    headers: { cookie, "x-runfledge": "1", accept: "text/event-stream" },
+    payload: { goal: "ship it", agent: saved.agent, revision: 1 },
+  });
+  assert.equal(response.statusCode, 200);
+  assert.match(
+    response.headers["content-type"] as string,
+    /text\/event-stream/,
+  );
+  assert.match(response.body, /"action":"review"/);
+  assert.equal(
+    (await request("GET", "agents/" + saved.agent + "/releases")).length,
+    0,
+  );
   await db`update runs set status='running' where id=${first.ids[0]}`;
   await initialize(db);
   assert.equal((await run(first.ids[0])).status, "failed");

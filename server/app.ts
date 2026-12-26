@@ -1,3 +1,4 @@
+import { studio } from "./studio.ts";
 import Fastify from "fastify";
 import cookies from "@fastify/cookie";
 import limit from "@fastify/rate-limit";
@@ -32,34 +33,38 @@ export async function createApp(db: DB, serveUI = true) {
         .send({ error: issue.path.join(".") + " " + issue.message });
     }
     const status = error.statusCode ?? 500;
-    return reply
-      .code(status)
-      .send({
-        error:
-          error instanceof Problem
-            ? error.message
-            : status === 429
-              ? "Too many attempts. Wait a minute."
-              : status >= 500
-                ? "Server error."
-                : "Invalid request.",
-      });
+    return reply.code(status).send({
+      error:
+        error instanceof Problem
+          ? error.message
+          : status === 429
+            ? "Too many attempts. Wait a minute."
+            : status >= 500
+              ? "Server error."
+              : "Invalid request.",
+    });
   });
   auth(app, db);
+  studio(app, db);
   app.get("/api/health", async () => {
     await db`select 1`;
     return { ok: true };
   });
   app.get("/api/workspace", async () => ({
     agents:
-      await db`select id,spec,revision,active from agents order by updated desc,id`,
-    skills: await db`select name,body as text from skills order by name`,
+      await db`select a.id,a.spec,a.revision,a.active,a.updated,r.spec as live from agents a left join releases r on r.agent=a.id and r.version=a.active order by a.updated desc,a.id`,
+    skills:
+      await db`select name,body as text from library where kind='skill' order by name`,
+    library:
+      await db`select kind,name,body as text,revision from library order by kind,name`,
+    projects:
+      await db`select id,title,agent,updated,generation,pending->'agent' is not null as proposing from projects order by updated desc`,
     tools: tools(),
     model: process.env.OPENAI_MODEL || null,
   }));
   app.post("/api/skills", async (req) => {
     const skill = skillSchema.parse(req.body);
-    await db`insert into skills(name,body) values(${skill.name},${skill.text}) on conflict(name) do update set body=excluded.body`;
+    await db`insert into library(kind,name,body) values('skill',${skill.name},${skill.text}) on conflict(kind,name) do update set body=excluded.body,revision=library.revision+1`;
     return skill;
   });
   app.post("/api/design", async (req) => {
@@ -82,20 +87,68 @@ export async function createApp(db: DB, serveUI = true) {
     if (!row) throw stale();
     return row;
   });
-  app.get(
-    "/api/agents/:id/releases",
-    async (req) =>
-      db`select version,spec,created,model from releases where agent=${id(req)} order by version desc`,
-  );
+  app.get("/api/agents/:id/releases", async (req) => {
+    const versions =
+      await db`select r.version,r.spec,r.created,r.model,r.binding,r.spec=a.spec as same
+         from releases r join agents a on a.id=r.agent where r.agent=${id(req)} order by r.version desc`;
+    return versions.map(({ binding: signature, same, ...version }) => {
+      let matchesDraft = false;
+      try {
+        matchesDraft = same && binding(version.spec).binding === signature;
+      } catch {
+        /* A disconnected version is still inspectable. */
+      }
+      return { ...version, matchesDraft };
+    });
+  });
   app.post("/api/agents/:id/releases", async (req) => {
     const agent = id(req);
     const data = z
-      .object({ revision, activate: revision.optional() })
+      .object({
+        revision,
+        activate: revision.optional(),
+        prepare: z.boolean().optional(),
+        evidence: z.array(uuid).max(12).optional(),
+      })
       .parse(req.body);
     return db.begin(async (sql) => {
       const [row] =
         await sql`select * from agents where id=${agent} and revision=${data.revision} for update`;
       if (!row) throw stale();
+      if (data.prepare) {
+        if (data.activate || !data.evidence?.length)
+          throw new Problem(
+            "Review the current preview or test results first.",
+          );
+        // A newer failed or in-progress rerun supersedes old passing evidence.
+        const checked =
+          await sql`select input,expected,status from runs r where agent=${agent} and version is null
+          and spec=${sql.json(row.spec)} and binding=${binding(row.spec).binding} and id in ${sql(data.evidence)}
+          and not exists (select 1 from runs n where n.agent=r.agent and n.version is null
+             and n.spec=r.spec and n.binding=r.binding and n.created>r.created
+             and n.expected is not distinct from r.expected and (r.expected is null or n.input=r.input))`;
+        if (
+          checked.length !== data.evidence.length ||
+          checked.some((r) => !["completed", "passed"].includes(r.status))
+        )
+          throw stale();
+        const current = specSchema.parse(row.spec);
+        if (
+          current.tests.length &&
+          !current.tool &&
+          !current.tests.every((sample) =>
+            checked.some(
+              (r) =>
+                r.input === sample.input &&
+                r.expected === sample.contains &&
+                r.status === "passed",
+            ),
+          )
+        )
+          throw new Problem(
+            "Run all draft samples before preparing the snapshot.",
+          );
+      }
       let version = data.activate;
       if (version) {
         const [existing] =
@@ -114,7 +167,7 @@ export async function createApp(db: DB, serveUI = true) {
          (${agent},${version},${sql.json(row.spec)},${snapshot.model},${snapshot.binding})`;
       }
       const [saved] =
-        await sql`update agents set active=${version},revision=revision+1,updated=now()
+        await sql`update agents set active=${data.prepare ? row.active : version},revision=revision+1,updated=now()
         where id=${agent} returning id,spec,revision,active`;
       return saved;
     });
@@ -123,6 +176,8 @@ export async function createApp(db: DB, serveUI = true) {
     const agent = id(req);
     const data = z
       .object({
+        parent: uuid.optional(),
+        compare: z.boolean().optional(),
         target: z.enum(["draft", "live", "test"]),
         revision: revision.optional(),
         input: inputText.optional(),
@@ -144,8 +199,16 @@ export async function createApp(db: DB, serveUI = true) {
         row.revision !== data.revision
       )
         throw stale();
+      let pinned = row.active;
+      if (data.parent) {
+        const [previous] =
+          await sql`select version from runs where id=${data.parent} and agent=${agent} and version is not null and expected is null and status='completed'`;
+        if (!live || !previous)
+          throw new Problem("Cannot continue this conversation.");
+        pinned = previous.version;
+      }
       const [release] = live
-        ? await sql`select * from releases where agent=${agent} and version=${row.active}`
+        ? await sql`select * from releases where agent=${agent} and version=${pinned}`
         : [row];
       if (!release) throw new Problem("Publish a version first.");
       const spec = specSchema.parse(release.spec);
@@ -166,18 +229,35 @@ export async function createApp(db: DB, serveUI = true) {
           ? spec.tests
           : [{ input: inputText.parse(data.input), contains: null }];
       if (!samples.length) throw new Problem("Add at least one test.");
+      const [baseline] =
+        data.compare && data.target === "test" && row.active
+          ? await sql`select * from releases where agent=${agent} and version=${row.active}`
+          : [];
+      if (
+        data.compare &&
+        (!baseline ||
+          baseline.spec.tool ||
+          baseline.binding !== binding(baseline.spec).binding)
+      )
+        throw new Problem("Live comparison unavailable.");
       const ids = [];
       for (const sample of samples) {
         const [run] =
-          await sql`insert into runs(agent,version,spec,input,expected,model,binding,arguments)
-          values (${agent},${live ? row.active : null},${sql.json(spec)},${sample.input},${sample.contains},${config.model},${config.binding},
-          ${data.approval ? sql.json(data.approval.arguments) : null}) returning id`;
+          await sql`insert into runs(agent,version,spec,input,expected,model,binding,arguments,parent)
+          values (${agent},${live ? pinned : null},${sql.json(spec)},${sample.input},${sample.contains},${config.model},${config.binding},
+          ${data.approval ? sql.json(data.approval.arguments) : null},${data.parent ?? null}) returning id`;
         ids.push(run.id);
+        if (baseline) {
+          const [other] =
+            await sql`insert into runs(agent,version,spec,input,expected,model,binding,comparison)
+            values(${agent},${baseline.version},${sql.json(baseline.spec)},${sample.input},${sample.contains},${baseline.model},${baseline.binding},${run.id}) returning id`;
+          ids.push(other.id);
+        }
       }
       return { ids };
     });
   });
-  const fields = db`id,agent,spec->>'name' as name,version,input,status,output,events,expected,created,model`;
+  const fields = db`id,parent,comparison,agent,spec->>'name' as name,version,input,status,output,events,expected,created,model`;
   app.get(
     "/api/runs",
     async () => db`select ${fields} from runs order by created desc limit 50`,
@@ -187,6 +267,23 @@ export async function createApp(db: DB, serveUI = true) {
     if (!run) throw missing();
     return run;
   }
+  app.get("/api/agents/:id/evidence", async (req) => {
+    const agent = id(req);
+    const [row] = await db`select spec,active from agents where id=${agent}`;
+    if (!row) throw missing();
+    let signature: string;
+    try {
+      signature = binding(row.spec).binding;
+    } catch {
+      return [];
+    }
+    return db`with current as (select id from runs where agent=${agent} and version is null and spec=${db.json(row.spec)} and binding=${signature} order by created desc limit 40)
+      select ${fields} from runs where id in (select id from current) or (comparison in (select id from current) and version=${row.active}) order by created`;
+  });
+  app.get("/api/runs/:id/thread", async (req) => {
+    const run = await readRun(id(req));
+    return db`with recursive thread as (select id,parent from runs where id=${run.id} union all select r.id,r.parent from runs r join thread t on r.id=t.parent) select ${fields} from runs where id in (select id from thread) order by created`;
+  });
   app.get("/api/runs/:id", async (req) => readRun(id(req)));
   app.get("/api/runs/:id/events", async (req, reply) => {
     const key = id(req);
@@ -204,7 +301,12 @@ export async function createApp(db: DB, serveUI = true) {
         if (last !== value) reply.raw.write("data: " + value + "\n\n");
         last = value;
         if (!["queued", "running"].includes(run.status)) break;
-        await new Promise((r) => setTimeout(r, 400));
+        await new Promise((r) =>
+          setTimeout(
+            r,
+            run.status === "running" && run.model && !run.expected ? 100 : 400,
+          ),
+        );
         run = await readRun(key);
       }
     } finally {

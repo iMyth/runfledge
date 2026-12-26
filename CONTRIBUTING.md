@@ -19,6 +19,7 @@ For manual testing, use `docker compose up -d --build --wait`. Rebuild after sou
 - `shared/spec.ts` validates portable agent JSON.
 - `web/` contains the Vue workbench and the two UI languages.
 - `server/app.ts` owns the API, transactions and event streams.
+- `server/studio.ts` handles streamed proposals, revision checks and transactional saves.
 - `server/worker.ts` runs the PostgreSQL queue. `server/runtime.ts` connects the model, tool and transform. `server/isolate.ts` is the isolated child entry point.
 - `examples/` contains the three seed agents. Use synthetic data only.
 

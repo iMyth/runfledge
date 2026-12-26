@@ -3,5 +3,19 @@ import vue from "@vitejs/plugin-vue";
 export default defineConfig({
   root: "web",
   plugins: [vue()],
-  build: { outDir: "../dist", emptyOutDir: true },
+  build: {
+    outDir: "../dist",
+    emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (
+            id.includes("/node_modules/@vue/") ||
+            id.includes("/node_modules/vue/")
+          )
+            return "vue-runtime";
+        },
+      },
+    },
+  },
 });

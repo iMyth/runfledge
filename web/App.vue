@@ -1,1039 +1,884 @@
 <script setup lang="ts">
 import {
-  ref,
   computed,
+  ref,
+  watch,
   watchEffect,
-  onMounted,
   nextTick,
+  onMounted,
   onUnmounted,
+  defineAsyncComponent,
 } from "vue";
 import {
-  Boxes,
-  Activity,
-  BookOpen,
-  Settings2,
-  Plus,
-  ArrowUpRight,
-  Download,
-  Upload,
-  Globe,
-  LogOut,
-  Sparkles,
-  Code2,
-  SlidersHorizontal,
-  History,
-  FlaskConical,
-  Play,
-  Send,
-  FileText,
-  Tags,
-  Link2,
-  Box,
-  Trash2,
-  ChevronRight,
-  Terminal,
-  RefreshCw,
-  Check,
-  ArrowRight,
-} from "@lucide/vue";
+  ConfigProvider,
+  Tooltip as ATooltip,
+  theme,
+  Button as AButton,
+  Dropdown as ADropdown,
+  Menu as AMenu,
+  MenuItem as AMenuItem,
+} from "ant-design-vue";
 import {
-  type Spec,
-  type Agent,
-  type Release,
-  type Run,
-  initial,
-  specSchema,
-} from "../shared/spec.ts";
-import { t, zh, api, running, copy, download } from "./client.ts";
-import RunResult from "./RunResult.vue";
-
-type Workspace = {
-  agents: Agent[];
-  skills: Spec["skills"];
-  model: string | null;
-  tools: string[];
-};
-const workspace = ref<Workspace>({
-  agents: [],
-  skills: [],
-  model: null,
-  tools: [],
+  LayoutDashboard,
+  Sparkles,
+  Bot,
+  Boxes,
+  PanelLeft,
+  Search,
+  Languages,
+  Maximize,
+  RefreshCw,
+  LogOut,
+  ChevronDown,
+  ChevronsLeft,
+  X,
+  History,
+  BookOpen,
+  Sun,
+  Moon,
+  Plug,
+  FileText,
+  ScrollText,
+  Settings2,
+} from "@lucide/vue";
+import type { Agent, Run, Item } from "../shared/spec.ts";
+import { api, zh, t, download } from "./client.ts";
+import {
+  ws,
+  modals,
+  records,
+  perform,
+  busy,
+  error,
+  reload,
+  kinds,
+  when,
+  message,
+  type Open,
+} from "./state.ts";
+import { dark, toggleTheme } from "./theme.ts";
+import type { LocalFile } from "./files.ts";
+import type { Spec } from "../shared/spec.ts";
+import { Input as AInput } from "ant-design-vue";
+import Desk from "./Desk.vue";
+const Library = defineAsyncComponent(() => import("./Library.vue"));
+import Live from "./Live.vue";
+import Popup from "./Popup.vue";
+const FileDrop = defineAsyncComponent(() => import("./FileDrop.vue"));
+const MenuSearch = defineAsyncComponent(() => import("./MenuSearch.vue"));
+const Studio = defineAsyncComponent(() => import("./Studio.vue"));
+const windowWidth = () => window.innerWidth;
+const session = ref<{ setup: boolean; loggedIn: boolean }>(),
+  password = ref("");
+const page = ref("hub"),
+  tabs = ref(["hub"]),
+  filter = ref(""),
+  status = ref("all");
+const resources = ref(false),
+  collapsed = ref(localStorage.getItem("sidebar") === "compact"),
+  mobile = ref(false);
+const studio = ref<Open>(),
+  live = ref<{ agent: Agent; run?: Run }>(),
+  dialog = ref("");
+const tabBar = ref<HTMLElement>(),
+  menuButton = ref<HTMLButtonElement>(),
+  sidebar = ref<HTMLElement>();
+watch(collapsed, (value) =>
+  localStorage.setItem("sidebar", value ? "compact" : "expanded"),
+);
+watch([page, studio, zh], async () => {
+  await nextTick();
+  tabBar.value
+    ?.querySelector(".selected")
+    ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 });
-const session = ref<{ setup: boolean; loggedIn: boolean }>();
-const password = ref(""),
-  busy = ref(false),
-  error = ref(""),
-  notice = ref("");
-const page = ref("studio"),
-  tab = ref("config"),
-  current = ref<Agent>(),
-  spec = ref<Spec>(copy(initial));
-const releases = ref<Release[]>([]),
-  history = ref<Run[]>([]),
-  results = ref<Run[]>([]);
-const goal = ref(""),
-  input = ref(""),
-  target = ref<"draft" | "live">("draft"),
-  args = ref("{}");
-const skill = ref({ name: "", text: "" });
-const modal = ref<HTMLDialogElement>(),
-  action = ref(""),
-  version = ref(0),
-  chosen = ref<Agent>();
-const importFile = ref<HTMLInputElement>();
-const tabs = computed(() => [
-  { id: "config", label: t("Configure", "配置"), icon: SlidersHorizontal },
-  { id: "source", label: t("Code", "源码"), icon: Code2 },
-  { id: "tests", label: t("Tests", "测试"), icon: FlaskConical },
-  { id: "releases", label: t("Versions", "版本"), icon: History },
-]);
-const pages = computed(() => [
-  { id: "studio", label: t("Agents", "智能体"), icon: Boxes },
-  { id: "skills", label: t("Skills", "技能库"), icon: BookOpen },
-  { id: "runs", label: t("Run history", "运行记录"), icon: Activity },
-  { id: "settings", label: t("Connections", "连接设置"), icon: Settings2 },
-]);
-const root = computed(() => "agents/" + current.value?.id);
-const dirty = computed(
-  () =>
-    !!current.value &&
-    JSON.stringify(spec.value) !== JSON.stringify(current.value.spec),
-);
-const live = computed(() =>
-  releases.value.find((v) => v.version === current.value?.active),
-);
-const preview = computed(() =>
-  target.value === "draft" ? spec.value : live.value?.spec,
-);
-const icon = (name: string) =>
-  name === "Release notes"
-    ? FileText
-    : name === "Issue triage"
-      ? Tags
-      : name === "Link collector"
-        ? Link2
-        : Box;
-const heading = computed(
-  () => pages.value.find((p) => p.id === page.value)?.label,
-);
-const activeRuns = computed(() => results.value.some(running));
-const streams = new Map<string, EventSource>();
-function clearStreams() {
-  streams.forEach((s) => s.close());
-  streams.clear();
-}
-onUnmounted(clearStreams);
-watchEffect(() => {
-  document.documentElement.lang = zh.value ? "zh-CN" : "en";
-  document.title =
-    (session.value?.loggedIn ? heading.value : t("Welcome", "欢迎")) +
-    " · RunFledge";
-  localStorage.setItem("lang", document.documentElement.lang);
-});
-async function act(fn: () => Promise<void>) {
-  if (busy.value) return;
-  busy.value = true;
-  error.value = "";
-  notice.value = "";
-  try {
-    await fn();
-  } catch (e) {
-    error.value = (e as Error).message;
-  } finally {
-    busy.value = false;
-  }
-}
-function openDialog(type: string) {
-  action.value = type;
-  error.value = "";
-  notice.value = "";
-  nextTick(() => modal.value?.showModal());
-}
-async function load() {
-  workspace.value = await api("workspace");
-}
-async function select(agent: Agent) {
-  const versions = await api<Release[]>("agents/" + agent.id + "/releases");
-  clearStreams();
-  current.value = agent;
-  spec.value = copy(agent.spec);
-  releases.value = versions;
-  results.value = [];
-  input.value = spec.value.tests[0]?.input || "";
-  target.value = "draft";
-  args.value = "{}";
-  page.value = "studio";
-  tab.value = "config";
-  goal.value = "";
-}
-function choose(agent: Agent) {
-  if (busy.value) return;
-  if (current.value?.id === agent.id) {
-    go("studio");
+function toggleMenu() {
+  if (windowWidth() > 760) {
+    collapsed.value = !collapsed.value;
     return;
   }
-  if (dirty.value) {
-    chosen.value = agent;
-    openDialog("discard");
-  } else act(() => select(agent));
+  collapsed.value = false;
+  mobile.value = !mobile.value;
+  if (mobile.value)
+    nextTick(() =>
+      sidebar.value?.querySelector<HTMLButtonElement>("nav button")?.focus(),
+    );
 }
-async function start() {
+function hideMenu() {
+  mobile.value = false;
+  nextTick(() => menuButton.value?.focus());
+}
+function toggleResources() {
+  if (collapsed.value) {
+    collapsed.value = false;
+    resources.value = true;
+  } else resources.value = !resources.value;
+}
+function scrollTabs(e: WheelEvent) {
+  const el = tabBar.value;
+  if (!el || e.deltaX || !e.deltaY || el.scrollWidth <= el.clientWidth) return;
+  const old = el.scrollLeft;
+  el.scrollLeft += e.deltaY;
+  if (old !== el.scrollLeft) e.preventDefault();
+}
+
+const imported = ref<Spec>();
+const shortcutLabel = /mac|iphone|ipad/i.test(navigator.platform)
+  ? "⌘ K"
+  : "Ctrl K";
+const menu = computed(() => [
+  {
+    id: "hub",
+    title: t("Workspace", "工作台"),
+    icon: LayoutDashboard,
+    desc: t(
+      "Pick up a task or start a conversation with a live agent.",
+      "继续最近的工作，或选择已发布的应用开始会话。",
+    ),
+  },
+  { id: "studio", title: "Agent Studio", icon: Sparkles, desc: "" },
+  {
+    id: "agents",
+    title: t("App development", "应用开发"),
+    icon: Bot,
+    desc: t(
+      "Build, test and release your agents.",
+      "组合模型、工具与知识，发布可追溯的 Agent。",
+    ),
+  },
+  {
+    id: "runs",
+    title: t("Conversations & tasks", "会话与任务"),
+    icon: History,
+    desc: t(
+      "Reopen a conversation or inspect a test run.",
+      "查看最近 50 次运行，继续已发布的会话。",
+    ),
+  },
+]);
+const library = computed(() =>
+  (Object.keys(kinds.value) as Item["kind"][]).map((id) => ({
+    id,
+    title: kinds.value[id],
+    icon: {
+      knowledge: BookOpen,
+      skill: ScrollText,
+      mcp: Plug,
+      prompt: FileText,
+    }[id],
+    desc: t(
+      "Maintain resources manually. Attached copies stay pinned.",
+      "手动管理资源。更新不会改写应用已绑定的副本。",
+    ),
+  })),
+);
+const links = computed(() => [
+  ...menu.value,
+  ...library.value,
+  {
+    id: "settings",
+    title: t("Models and connections", "模型与连接"),
+    desc: t("Configured on the server", "连接由服务端配置。"),
+    icon: Settings2,
+  },
+]);
+const link = (id: string) => links.value.find((l) => l.id === id)!;
+const current = computed(() => link(page.value));
+const kind = computed(() => library.value.find((r) => r.id === page.value)?.id);
+const match = (s: string) =>
+  s.toLowerCase().includes(filter.value.trim().toLowerCase());
+const drafts = computed(() =>
+  ws.value.projects.filter(
+    (p) => p.proposing && !p.agent && match(p.title) && status.value !== "live",
+  ),
+);
+const apps = computed(() =>
+  ws.value.agents.filter(
+    (a) =>
+      match(a.spec.name + " " + a.spec.description) &&
+      (status.value === "all" || !!a.active === (status.value === "live")),
+  ),
+);
+async function init() {
   session.value = await api("session");
-  if (!session.value?.loggedIn) return;
-  await load();
-  if (workspace.value.agents.length) await select(workspace.value.agents[0]);
+  if (session.value?.loggedIn) await reload();
 }
-onMounted(() => act(start));
 async function signIn() {
   await api(session.value?.setup ? "setup" : "login", {
     password: password.value,
   });
   password.value = "";
-  await start();
+  await init();
 }
-function go(id: string) {
-  act(async () => {
-    if (id === "runs") history.value = await api("runs");
-    page.value = id;
-    await nextTick();
-    document.querySelector<HTMLElement>("main h1")?.focus();
-  });
+function open(options: Open = {}) {
+  if (busy.value) return;
+  dialog.value = "";
+  mobile.value = false;
+  error.value = "";
+  message.value = "";
+  studio.value = options;
 }
-async function refreshAgent(agent: Agent) {
-  current.value = agent;
-  spec.value = copy(agent.spec);
-  workspace.value.agents = workspace.value.agents.map((a) =>
-    a.id === agent.id ? agent : a,
-  );
-}
-async function save() {
-  if (dirty.value)
-    await refreshAgent(
-      await api(
-        root.value,
-        { spec: spec.value, revision: current.value!.revision },
-        "PUT",
-      ),
-    );
-  notice.value = t("Draft saved", "草稿已保存");
-}
-async function create(value: Spec) {
-  const agent = await api<Agent>("agents", value);
-  workspace.value.agents.unshift(agent);
-  await select(agent);
-}
-async function readFile(event: Event, type: string) {
-  const field = event.target as HTMLInputElement;
-  const file = field.files?.[0];
-  field.value = "";
-  if (!file) return;
-  if (file.size > 1000000) throw Error("File exceeds 1 MB");
-  const text = await file.text();
-  if (type === "skill") {
-    skill.value = { name: file.name.replace(/\.md$/i, ""), text };
+function navigate(id: string) {
+  if (busy.value) return;
+  if (id === "studio") {
+    open();
     return;
   }
-  const parsed = specSchema.safeParse(JSON.parse(text));
-  if (!parsed.success) throw Error(t("Invalid agent file", "智能体格式错误"));
-  await create(parsed.data);
-  modal.value?.close();
+  if (!tabs.value.includes(id)) tabs.value.push(id);
+  page.value = id;
+  filter.value = "";
+  status.value = "all";
+  mobile.value = false;
+  error.value = "";
+  message.value = "";
+  if (kind.value || id === "settings") resources.value = true;
+  if (["hub", "runs"].includes(id)) perform(reload);
 }
-async function release(activate?: number) {
-  await save();
-  const agent = await api<Agent>(root.value + "/releases", {
-    revision: current.value!.revision,
-    activate,
-  });
-  await refreshAgent(agent);
-  releases.value = await api(root.value + "/releases");
-  notice.value = t("Live version", "已上线版本") + " v" + agent.active;
-}
-function track(id: string) {
-  const source = new EventSource("/api/runs/" + id + "/events");
-  streams.set(id, source);
-  source.onmessage = (event) => {
-    if (streams.get(id) !== source) return;
-    const run = JSON.parse(event.data) as Run;
-    results.value = results.value.map((r) => (r.id === id ? run : r));
-    if (!running(run)) {
-      source.close();
-      streams.delete(id);
-    }
-  };
-  source.onerror = () => {
-    if (source.readyState === EventSource.CLOSED) {
-      streams.delete(id);
-      results.value = results.value.filter((r) => r.id !== id);
-      error.value = t(
-        "Stream interrupted. Check run history.",
-        "连接已中断，请查看运行记录。",
-      );
-    }
-  };
-}
-async function launch(test = false) {
-  if (test || target.value === "draft") await save();
-  const tool = preview.value?.tool;
-  const { ids } = await api<{ ids: string[] }>(root.value + "/runs", {
-    target: test ? "test" : target.value,
-    revision: current.value!.revision,
-    input: test ? undefined : input.value,
-    approval:
-      !test && tool ? { tool, arguments: JSON.parse(args.value) } : undefined,
-  });
-  notice.value = "";
-  clearStreams();
-  results.value = await Promise.all(ids.map((id) => api<Run>("runs/" + id)));
-  results.value.filter(running).forEach((r) => track(r.id));
-}
-async function confirm() {
-  switch (action.value) {
-    case "new":
-      await create(
-        goal.value.trim()
-          ? await api<Spec>("design", { goal: goal.value })
-          : copy(initial),
-      );
-      break;
-    case "revise":
-      spec.value = await api("design", {
-        goal: goal.value,
-        current: spec.value,
-      });
-      goal.value = "";
-      target.value = "draft";
-      tab.value = "config";
-      notice.value = t(
-        "Review the suggested draft before saving.",
-        "请检查 AI 草稿，再保存。",
-      );
-      break;
-    case "publish":
-      await release();
-      break;
-    case "rollback":
-      await release(version.value);
-      break;
-    case "discard":
-      await select(chosen.value!);
-      break;
-    case "tool":
-      await launch();
-      break;
-    case "logout":
-      await api("logout", {});
-      current.value = undefined;
-      location.reload();
-      return;
-  }
-  modal.value?.close();
-}
-const dialogTitles = computed<Record<string, string>>(() => ({
-  new: t("New agent", "新建智能体"),
-  revise: t("Edit with AI", "用 AI 编辑"),
-  publish: t("Publish this draft?", "发布当前草稿？"),
-  rollback: t("Activate version", "激活版本") + " v" + version.value + "?",
-  discard: t("Discard unsaved edits?", "放弃未保存的修改？"),
-  tool: t("Approve tool call", "确认工具调用"),
-  logout: t("Sign out?", "退出登录？"),
-}));
-function attach(item: Spec["skills"][number]) {
-  const list = spec.value.skills;
-  const index = list.findIndex((s) => s.name === item.name);
-  if (index === -1) list.push(copy(item));
-  else list.splice(index, 1);
-}
-async function saveSkill() {
-  await api("skills", skill.value);
-  await load();
-  skill.value = { name: "", text: "" };
-  notice.value = t(
-    "Skill saved. Attached copies stay unchanged.",
-    "技能已保存，已绑定的副本保持原样。",
+function closeGroup(id: string, group: "others" | "right" | "all") {
+  if (busy.value) return;
+  const index = tabs.value.indexOf(id);
+  tabs.value = tabs.value.filter(
+    (key, i) =>
+      key === "hub" ||
+      (group === "others" && key === id) ||
+      (group === "right" && i <= index),
   );
+  if (!tabs.value.includes(page.value)) navigate(group === "all" ? "hub" : id);
 }
-window.addEventListener("beforeunload", (e) => {
-  if (dirty.value) {
-    e.preventDefault();
-    e.returnValue = true;
+function closeTab(id: string) {
+  if (busy.value || id === "hub") return;
+  tabs.value = tabs.value.filter((x) => x !== id);
+  if (page.value === id) navigate(tabs.value.at(-1) || "hub");
+}
+function resume(run: Run) {
+  const agent = ws.value.agents.find((a) => a.id === run.agent);
+  if (agent && !busy.value) live.value = { agent, run };
+}
+function leave() {
+  studio.value = undefined;
+  live.value = undefined;
+  perform(reload);
+}
+async function readAgent(file: LocalFile) {
+  const { specSchema } = await import("../shared/spec.ts");
+  let parsed;
+  try {
+    parsed = specSchema.parse(JSON.parse(file.text));
+  } catch {
+    throw Error(
+      t(
+        "Choose a valid RunFledge agent JSON file.",
+        "请使用有效的 RunFledge 应用 JSON 文件。",
+      ),
+    );
   }
+  imported.value = parsed;
+}
+async function importAgent() {
+  if (!imported.value) return;
+  const agent = await api<Agent>("agents", imported.value);
+  dialog.value = "";
+  imported.value = undefined;
+  await reload();
+  studio.value = { agent, manual: true, tab: "config" };
+}
+function searchMenu() {
+  if (
+    busy.value ||
+    !session.value?.loggedIn ||
+    studio.value ||
+    document.querySelector("dialog[open]")
+  )
+    return;
+  mobile.value = false;
+  dialog.value = "search";
+}
+function chooseResult(id: string, query?: string) {
+  dialog.value = "";
+  navigate(id);
+  if (query) filter.value = query;
+}
+function shortcut(e: KeyboardEvent) {
+  if (e.key === "Escape" && mobile.value) {
+    hideMenu();
+    return;
+  }
+  if (
+    (e.metaKey || e.ctrlKey) &&
+    e.key.toLowerCase() === "k" &&
+    session.value?.loggedIn &&
+    !studio.value
+  ) {
+    e.preventDefault();
+    searchMenu();
+  }
+}
+async function logout() {
+  await api("logout", {});
+  location.reload();
+}
+function full() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.();
+}
+watchEffect(() => {
+  document.documentElement.lang = zh.value ? "zh-CN" : "en";
+  document.documentElement.dataset.theme = dark.value ? "dark" : "light";
+  document
+    .querySelector('meta[name="color-scheme"]')
+    ?.setAttribute("content", localStorage.getItem("theme") || "light dark");
+  localStorage.setItem("lang", document.documentElement.lang);
+  document.title =
+    (studio.value ? "Agent Studio" : current.value.title) + " · RunFledge";
+});
+const desktop = window.matchMedia("(min-width:761px)");
+function resize() {
+  mobile.value = false;
+}
+onMounted(() => {
+  perform(init);
+  window.addEventListener("keydown", shortcut);
+  desktop.addEventListener("change", resize);
+});
+onUnmounted(() => {
+  window.removeEventListener("keydown", shortcut);
+  desktop.removeEventListener("change", resize);
 });
 </script>
 <template>
-  <div class="gate" v-if="!session?.loggedIn">
-    <form class="panel login" @submit.prevent="act(signIn)">
-      <div class="brand">
-        <img src="/wing.svg" width="36" height="36" alt="" />RunFledge
-      </div>
-      <template v-if="session">
-        <h1>
-          {{
-            session.setup
-              ? t("Create your workspace", "创建工作空间")
-              : t("Welcome back", "欢迎回来")
-          }}
-        </h1>
-        <label for="password">{{ t("Owner password", "管理员密码") }}</label>
-        <input
-          id="password"
-          v-model="password"
-          required
-          minlength="12"
-          maxlength="256"
-          type="password"
-          :autocomplete="session.setup ? 'new-password' : 'current-password'"
-          aria-describedby="minimum"
-        />
-        <p id="minimum" class="hint">
-          {{
-            t(
-              "At least 12 characters. Keep this password safe.",
-              "至少 12 个字符，请妥善保管。",
-            )
-          }}
-        </p>
-        <button class="primary" :disabled="busy">
-          {{
-            session.setup ? t("Get started", "开始使用") : t("Sign in", "登录")
-          }}
-          <ArrowRight />
-        </button>
-      </template>
-      <p role="alert" v-if="error">{{ error }}</p>
-      <button type="button" class="bare" @click="zh = !zh">
-        <Globe />{{ t("中文", "English") }}
-      </button>
-    </form>
-  </div>
-  <div v-else class="frame">
-    <aside>
-      <div class="brand">
-        <img src="/wing.svg" width="32" height="32" alt="" />RunFledge
-      </div>
-      <nav :aria-label="t('Workspace', '工作空间')">
-        <button
-          v-for="p in pages"
-          :key="p.id"
-          :aria-current="p.id === page ? 'page' : undefined"
-          @click="go(p.id)"
-        >
-          <component :is="p.icon" />{{ p.label }}
-        </button>
-      </nav>
-      <div class="caption row">
-        {{ t("My agents", "我的智能体")
-        }}<button
-          :disabled="busy || dirty"
-          :aria-label="t('New agent', '新建智能体')"
-          @click="
-            goal = '';
-            openDialog('new');
-          "
-        >
-          <Plus />
-        </button>
-      </div>
-      <div class="agents">
-        <button
-          v-for="a in workspace.agents"
-          :key="a.id"
-          :class="{ selected: current?.id === a.id && page === 'studio' }"
-          @click="choose(a)"
-        >
-          <component :is="icon(a.spec.name)" /><span>{{ a.spec.name }}</span
-          ><i v-if="a.active" :aria-label="t('Live', '已发布')"></i>
-        </button>
-      </div>
-      <div class="bottom">
-        <button @click="zh = !zh"><Globe />{{ t("中文", "English") }}</button>
-        <button @click="openDialog('logout')">
-          <LogOut />{{ t("Sign out", "退出登录") }}
-        </button>
-      </div>
-    </aside>
-    <main>
-      <header class="row">
-        <div class="row crumbs">
-          <span>{{ t("Workspace", "工作空间") }}</span
-          ><ChevronRight />{{ heading }}
+  <ConfigProvider
+    :auto-insert-space-in-button="false"
+    :theme="{
+      algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
+      token: {
+        colorPrimary: '#0073e6',
+        controlHeight: 34,
+        colorBgElevated: dark ? '#23252a' : '#fff',
+        colorTextPlaceholder: dark ? '#9699a2' : '#717783',
+        colorBorder: dark ? '#41444b' : '#d7dce3',
+        controlOutline: 'rgba(0,115,230,0.13)',
+        borderRadius: 6,
+        fontSize: 14,
+        colorBgContainer: dark ? '#1c1e22' : '#fff',
+      },
+    }"
+  >
+    <div class="gate" v-if="!session?.loggedIn">
+      <form class="login surface stack" @submit.prevent="perform(signIn)">
+        <div class="brand">
+          <img src="/wing.svg" width="34" height="34" alt="" />RunFledge
         </div>
-        <button
-          class="outline"
-          @click="
-            goal = '';
-            openDialog('new');
-          "
-          :disabled="busy || dirty"
-        >
-          <Plus />{{ t("New agent", "新建智能体") }}
-        </button>
-      </header>
-      <div class="content">
-        <p v-if="error && !modal?.open" role="alert">{{ error }}</p>
-        <div v-if="notice" role="status"><Check />{{ notice }}</div>
-        <template v-if="page === 'studio' && current">
-          <div class="title row">
-            <div class="identity">
-              <span class="symbol"
-                ><component :is="icon(current.spec.name)"
-              /></span>
-              <div>
-                <div class="inline">
-                  <h1 tabindex="-1">{{ current.spec.name }}</h1>
-                  <span class="badge" :class="{ passed: current.active }">{{
-                    current.active
-                      ? "Live · v" + current.active
-                      : t("Draft", "草稿")
-                  }}</span>
-                </div>
-                <p>
-                  {{
-                    current.spec.description ||
-                    t(
-                      "Configure your agent and try a sample input.",
-                      "配置智能体，输入样例试跑。",
-                    )
-                  }}
-                </p>
-              </div>
-            </div>
-            <div class="inline">
-              <button
-                class="outline"
-                :aria-label="t('Export JSON', '导出 JSON')"
-                @click="download(spec)"
-              >
-                <Download />
-              </button>
-              <button
-                class="outline"
-                :disabled="busy || !dirty"
-                @click="act(save)"
-              >
-                {{ t("Save draft", "保存草稿") }}
-              </button>
-              <button
-                class="primary"
-                :disabled="busy"
-                @click="openDialog('publish')"
-              >
-                <Send />{{ t("Publish", "发布") }}
-              </button>
-            </div>
-          </div>
-          <div class="grid">
-            <section class="panel editor">
-              <div class="tabs">
-                <button
-                  v-for="item in tabs"
-                  :key="item.id"
-                  :aria-pressed="tab === item.id"
-                  @click="tab = item.id"
-                >
-                  <component :is="item.icon" />{{ item.label }}
-                </button>
-              </div>
-              <fieldset :disabled="busy">
-                <div class="pad" v-if="tab === 'config'">
-                  <div class="row">
-                    <h2>{{ t("Agent setup", "智能体设置") }}</h2>
-                    <button
-                      v-if="workspace.model"
-                      class="soft"
-                      @click="
-                        goal = '';
-                        openDialog('revise');
-                      "
-                    >
-                      <Sparkles />{{ t("Edit with AI", "用 AI 编辑") }}
-                    </button>
-                    <button v-else class="soft" @click="go('settings')">
-                      <Sparkles />{{ t("Connect AI", "连接模型")
-                      }}<ArrowUpRight />
-                    </button>
-                  </div>
-                  <label for="name">{{ t("Name", "名称") }}</label><input
-                    id="name"
-                    v-model="spec.name"
-                    maxlength="80"
-                  />
-                  <label for="desc">{{ t("Description", "描述") }}</label><input
-                    id="desc"
-                    v-model="spec.description"
-                    maxlength="240"
-                  />
-                  <label for="mode">{{ t("Execution", "执行方式") }}</label>
-                  <select id="mode" v-model="spec.mode">
-                    <option value="local">
-                      {{ t("TypeScript only · Local", "仅 TypeScript · 本地") }}
-                    </option>
-                    <option value="model">
-                      TypeScript →
-                      {{
-                        workspace.model ||
-                        t("Model (not configured)", "模型（未配置）")
-                      }}
-                    </option>
-                  </select>
-                  <template v-if="spec.mode === 'model'">
-                    <label for="prompt">{{
-                      t("Instructions", "系统指令")
-                    }}</label><textarea
-                      id="prompt"
-                      v-model="spec.instructions"
-                      rows="6"
-                    ></textarea>
-                    <h3>Skills</h3>
-                    <p
-                      v-if="!workspace.skills.length && !spec.skills.length"
-                      class="hint"
-                    >
-                      {{
-                        t(
-                          "Add a Markdown skill in Skills.",
-                          "在技能库添加 Markdown 技能。",
-                        )
-                      }}
-                    </p>
-                    <div class="inline wrap">
-                      <button
-                        v-for="item in spec.skills"
-                        :key="item.name"
-                        class="soft"
-                        @click="attach(item)"
-                      >
-                        <Check />{{ item.name }} ×
-                      </button>
-                      <button
-                        v-for="item in workspace.skills.filter(
-                          (s) => !spec.skills.some((a) => a.name === s.name),
-                        )"
-                        :key="item.name"
-                        class="outline"
-                        @click="attach(item)"
-                      >
-                        <Plus />{{ item.name }}
-                      </button>
-                    </div>
-                  </template>
-                  <div v-else class="note">
-                    <Code2 />
-                    <div>
-                      <strong>{{ t("Local transform", "本地转换") }}</strong>
-                      <p>
-                        {{
-                          t(
-                            "Edit the TypeScript function in Code. No model key required.",
-                            "在源码页编辑 TypeScript 函数，无需模型密钥。",
-                          )
-                        }}
-                      </p>
-                    </div>
-                  </div>
-                  <label for="tool">{{ t("MCP tool", "MCP 工具") }}</label>
-                  <select id="tool" v-model="spec.tool">
-                    <option :value="null">{{ t("None", "无") }}</option>
-                    <option v-for="name in workspace.tools" :key="name">
-                      {{ name }}
-                    </option>
-                    <option
-                      v-if="spec.tool && !workspace.tools.includes(spec.tool)"
-                      :value="spec.tool"
-                    >
-                      {{ spec.tool }} · unavailable
-                    </option>
-                  </select>
-                </div>
-                <div v-else-if="tab === 'source'" class="pad">
-                  <label for="code">transform.ts</label>
-                  <p class="hint">
-                    {{
-                      t(
-                        "Return a string. Runs before any model call. No imports, network or file access.",
-                        "返回字符串。在模型调用之前执行，不支持导入、网络和文件读写。",
-                      )
-                    }}
-                  </p>
-                  <textarea
-                    class="code"
-                    v-model="spec.source"
-                    id="code"
-                    rows="20"
-                    spellcheck="false"
-                  ></textarea>
-                </div>
-                <div v-else-if="tab === 'tests'" class="pad">
-                  <div class="row">
-                    <h2>{{ t("Test cases", "测试样例") }}</h2>
-                    <button
-                      class="outline"
-                      :disabled="spec.tests.length >= 10"
-                      @click="spec.tests.push({ input: '', contains: '' })"
-                    >
-                      <Plus />{{ t("Add case", "新增") }}
-                    </button>
-                  </div>
-                  <div class="case" v-for="(sample, i) in spec.tests" :key="i">
-                    <div class="row">
-                      <strong>{{ t("Case", "样例") }} {{ i + 1 }}</strong
-                      ><button
-                        class="bare"
-                        :aria-label="t('Remove case ', '移除样例 ') + (i + 1)"
-                        @click="spec.tests.splice(i, 1)"
-                      >
-                        <Trash2 />
-                      </button>
-                    </div>
-                    <label :for="'case' + i">{{
-                      t("Input", "输入")
-                    }}</label><textarea
-                      :id="'case' + i"
-                      v-model="sample.input"
-                      rows="3"
-                    ></textarea>
-                    <label :for="'match' + i">{{
-                      t("Output contains", "输出包含")
-                    }}</label><textarea
-                      :id="'match' + i"
-                      v-model="sample.contains"
-                      rows="2"
-                    ></textarea>
-                  </div>
-                  <p v-if="spec.tool" class="hint">
-                    {{
-                      t(
-                        "Tests cannot call external tools.",
-                        "测试禁止调用外部工具。",
-                      )
-                    }}
-                  </p>
-                  <button
-                    class="primary wide"
-                    :disabled="activeRuns || !!spec.tool || !spec.tests.length"
-                    @click="act(() => launch(true))"
-                  >
-                    <FlaskConical />{{ t("Save & run tests", "保存并测试") }}
-                  </button>
-                </div>
-                <div v-else class="pad">
-                  <h2>{{ t("Release history", "发布历史") }}</h2>
-                  <p v-if="!releases.length">
-                    {{
-                      t(
-                        "Publish your first version to create a snapshot.",
-                        "发布第一个版本以生成快照。",
-                      )
-                    }}
-                  </p>
-                  <div v-for="r in releases" :key="r.version" class="case">
-                    <div class="row">
-                      <strong>v{{ r.version }} · {{ r.spec.name }}</strong>
-                      <button
-                        class="outline"
-                        @click="download(r.spec)"
-                        :aria-label="'Export v' + r.version"
-                      >
-                        <Download />
-                      </button>
-                    </div>
-                    <p>
-                      {{ new Date(r.created).toLocaleString() }} ·
-                      {{ r.model || "QuickJS" }}
-                    </p>
-                    <button
-                      v-if="r.version !== current.active"
-                      class="outline"
-                      @click="
-                        version = r.version;
-                        openDialog('rollback');
-                      "
-                    >
-                      {{ t("Activate", "激活") }}</button><span
-                      v-else
-                      class="badge passed"
-                      >Live</span
-                    >
-                  </div>
-                </div>
-              </fieldset>
-            </section>
-            <section class="panel playground">
-              <div class="row panelhead">
-                <h2><Terminal />{{ t("Playground", "试运行") }}</h2>
-                <select
-                  v-model="target"
-                  :aria-label="t('Run target', '运行版本')"
-                >
-                  <option value="draft">{{ t("Draft", "草稿") }}</option>
-                  <option v-if="live" value="live">
-                    Live v{{ live.version }}
-                  </option>
-                </select>
-              </div>
-              <div class="pad">
-                <div class="row">
-                  <label for="input">{{ t("Input", "输入") }}</label>
-                  <button
-                    class="link"
-                    v-if="preview?.tests.length"
-                    @click="input = preview.tests[0].input"
-                  >
-                    {{ t("Load sample", "载入样例") }}
-                  </button>
-                </div>
-                <textarea
-                  v-model="input"
-                  id="input"
-                  rows="5"
-                  :placeholder="t('Enter your input…', '请输入内容…')"
-                ></textarea>
-                <template v-if="preview?.tool"
-                  ><label for="args">{{ preview.tool }} · JSON</label
-                  ><textarea id="args" v-model="args"></textarea>
-                </template>
-                <button
-                  class="ink wide"
-                  :disabled="busy || activeRuns || !input.trim()"
-                  @click="
-                    preview?.tool ? openDialog('tool') : act(() => launch())
-                  "
-                >
-                  <Play />{{
-                    dirty && target === "draft"
-                      ? t("Save & run", "保存并运行")
-                      : t("Run agent", "运行智能体")
-                  }}
-                </button>
-                <h3>{{ t("Output", "输出") }}</h3>
-                <div class="empty" v-if="!results.length">
-                  <Terminal />
-                  <p>
-                    {{
-                      t(
-                        "Run the agent to see its output.",
-                        "运行智能体后在这里查看结果。",
-                      )
-                    }}
-                  </p>
-                </div>
-                <div v-else aria-live="polite">
-                  <RunResult v-for="run in results" :key="run.id" :run="run" />
-                </div>
-              </div>
-            </section>
-          </div>
-        </template>
-        <template v-else-if="page === 'runs'">
-          <div class="title row">
-            <h1 tabindex="-1">{{ heading }}</h1>
-            <button class="outline" @click="go('runs')">
-              <RefreshCw />{{ t("Refresh", "刷新") }}
-            </button>
-          </div>
-          <p v-if="!history.length">
+        <template v-if="session"
+          ><h1>
+            {{
+              session.setup
+                ? t("Create your workspace", "创建工作空间")
+                : t("Welcome back", "欢迎回来")
+            }}
+          </h1>
+          <label
+            >{{ t("Owner password", "管理员密码")
+            }}<input
+              v-model="password"
+              type="password"
+              required
+              minlength="12"
+              maxlength="256"
+              :autocomplete="
+                session.setup ? 'new-password' : 'current-password'
+              "
+              aria-describedby="minimum"
+          /></label>
+          <p id="minimum">
             {{
               t(
-                "Run an agent to start recording history.",
-                "运行智能体后可查看记录。",
+                "At least 12 characters. Keep this password safe.",
+                "至少 12 个字符，请妥善保管。",
               )
             }}
           </p>
-          <details class="panel log" v-for="run in history" :key="run.id">
-            <summary>
-              {{ run.name }} · {{ new Date(run.created).toLocaleString() }} ·
-              {{ run.status }}
-            </summary>
-            <p>{{ run.input }}</p>
-            <RunResult :run="run" />
-          </details>
-        </template>
-        <template v-else-if="page === 'skills'">
-          <h1 tabindex="-1" class="title">{{ heading }}</h1>
-          <div class="grid">
-            <form class="panel pad" @submit.prevent="act(saveSkill)">
-              <h2>{{ t("Markdown skill", "Markdown 技能") }}</h2>
-              <p>
-                {{
-                  t(
-                    "Attach a copy to a model agent. Saving the same name updates the library.",
-                    "模型智能体可以绑定技能副本。同名保存会更新技能库。",
-                  )
-                }}
-              </p>
-              <input
-                type="file"
-                accept=".md,.txt"
-                aria-label="Import Markdown"
-                @change="act(() => readFile($event, 'skill'))"
-              />
-              <label for="skill">{{ t("Name", "名称") }}</label><input
-                id="skill"
-                required
-                v-model="skill.name"
-              />
-              <label for="text">{{ t("Instructions", "指令") }}</label><textarea
-                id="text"
-                rows="8"
-                required
-                v-model="skill.text"
-              ></textarea>
-              <button class="primary wide" :disabled="busy">
-                {{ t("Save skill", "保存技能") }}
-              </button>
-            </form>
-            <div class="panel pad">
-              <h2>{{ t("Library", "技能库") }}</h2>
-              <p v-if="!workspace.skills.length">
-                {{ t("No skills yet.", "暂无技能。") }}
-              </p>
-              <button
-                class="outline wide"
-                v-for="item in workspace.skills"
-                :key="item.name"
-                @click="skill = copy(item)"
+          <a-button type="primary" html-type="submit" :loading="busy">{{
+            session.setup ? t("Get started", "开始使用") : t("Sign in", "登录")
+          }}</a-button></template
+        >
+        <p role="alert" v-if="error">{{ error }}</p>
+        <button type="button" @click="zh = !zh">
+          {{ t("中文", "English") }}
+        </button>
+      </form>
+    </div>
+    <Studio v-else-if="studio" :open="studio" @close="leave" />
+    <div v-else class="shell" :class="{ collapsed, mobile }">
+      <button
+        class="scrim"
+        tabindex="-1"
+        :aria-label="t('Close menu', '关闭菜单')"
+        @click="hideMenu"
+      ></button>
+      <aside ref="sidebar" class="sidebar" id="side-nav">
+        <div class="brand">
+          <img src="/wing.svg" alt="" width="32" height="32" /><span
+            >RunFledge</span
+          >
+        </div>
+        <nav>
+          <a-tooltip
+            v-for="p of menu"
+            :key="p.id"
+            placement="right"
+            :title="collapsed ? p.title : null"
+            ><button
+              :aria-label="p.title"
+              :aria-current="page === p.id ? 'page' : undefined"
+              @click="navigate(p.id)"
+            >
+              <component :is="p.icon" /><span>{{ p.title }}</span>
+            </button></a-tooltip
+          >
+          <a-tooltip
+            placement="right"
+            :title="collapsed ? t('Resource center', '资源中心') : null"
+            ><button
+              :aria-expanded="resources"
+              aria-controls="resource-list"
+              :aria-label="t('Resource center', '资源中心')"
+              @click="toggleResources"
+            >
+              <Boxes /><span>{{ t("Resource center", "资源中心") }}</span
+              ><ChevronDown class="caret" /></button
+          ></a-tooltip>
+          <div
+            id="resource-list"
+            class="subnav"
+            :inert="!resources"
+            :class="{ expanded: resources }"
+          >
+            <div class="nested">
+              <a-tooltip
+                v-for="p of [...library, link('settings')]"
+                :key="p.id"
+                placement="right"
+                :title="collapsed ? p.title : null"
+                ><button
+                  :aria-current="page === p.id ? 'page' : undefined"
+                  :aria-label="p.title"
+                  @click="navigate(p.id)"
+                >
+                  <component :is="p.icon" /><span>{{ p.title }}</span>
+                </button></a-tooltip
               >
-                {{ item.name }}
-              </button>
             </div>
           </div>
-        </template>
-        <template v-else-if="page === 'settings'"
-          ><h1 tabindex="-1" class="title">{{ heading }}</h1>
-          <div class="panel pad">
-            <h2>
-              OpenAI-compatible ·
-              {{ workspace.model || t("Disconnected", "未连接") }}
-            </h2>
-            <p>
-              {{
-                t(
-                  "Configure OPENAI_BASE_URL, OPENAI_MODEL and OPENAI_API_KEY in .env on the host. Model runs send input and attached skills to that provider.",
-                  "在服务端 .env 配置 OPENAI_BASE_URL、OPENAI_MODEL 和 OPENAI_API_KEY。模型运行会将输入和绑定技能发给该服务。",
-                )
-              }}
-            </p>
-            <h2>
-              MCP ·
-              {{ workspace.tools.join(", ") || t("Disconnected", "未连接") }}
-            </h2>
-            <p>
-              {{
-                t(
-                  "Set MCP_URL and a comma-separated MCP_TOOLS allowlist. Each run requires approval.",
-                  "设置 MCP_URL 与逗号分隔的 MCP_TOOLS 白名单。每次调用都需要确认。",
-                )
-              }}
-            </p>
-            <p>
-              {{ t("After editing .env, run", "修改 .env 后执行") }}
-              <code>docker compose up -d</code>
-            </p>
-            <a
-              href="https://github.com/iMyth/runfledge#connections"
-              target="_blank"
-              rel="noreferrer"
-              >{{ t("Connection guide", "连接指南") }} ↗</a
-            >
-          </div></template
+        </nav>
+        <button
+          class="icon fold"
+          :aria-expanded="!collapsed"
+          :aria-label="t('Toggle navigation', '折叠菜单')"
+          @click="collapsed = !collapsed"
         >
-      </div>
-    </main>
-    <dialog
-      ref="modal"
-      aria-labelledby="dialog-title"
-      @cancel="busy && $event.preventDefault()"
-    >
-      <form @submit.prevent="act(confirm)">
-        <h1 id="dialog-title">{{ dialogTitles[action] }}</h1>
-        <template v-if="action === 'new' || action === 'revise'">
-          <template v-if="workspace.model">
-            <label for="goal">{{
-              t("Describe the task for AI", "描述需求")
-            }}</label><textarea
-              id="goal"
-              v-model="goal"
-              rows="5"
-              :required="action === 'revise'"
-              autofocus
-            ></textarea>
-            <p>
-              {{
-                t(
-                  "The request and current definition go to",
-                  "需求与当前配置会发送到",
-                )
-              }}
-              {{ workspace.model }}.
+          <ChevronsLeft />
+        </button>
+      </aside>
+      <div class="body" :inert="mobile">
+        <header class="line top">
+          <div class="flow">
+            <button
+              ref="menuButton"
+              class="icon"
+              aria-controls="side-nav"
+              :aria-label="t('Menu', '菜单')"
+              @click="toggleMenu"
+            >
+              <PanelLeft /></button
+            ><component :is="current.icon" />{{ current.title }}
+          </div>
+          <div class="flow">
+            <button
+              class="toolsearch"
+              @click="searchMenu"
+              :aria-label="t('Search menus', '搜索菜单')"
+              aria-keyshortcuts="Meta+k Control+k"
+            >
+              <Search /><span>{{ t("Search", "搜索") }}</span
+              ><kbd>{{ shortcutLabel }}</kbd>
+            </button>
+            <button
+              class="icon"
+              :aria-label="t('中文', 'English')"
+              @click="zh = !zh"
+            >
+              <Languages /></button
+            ><button
+              class="icon"
+              :aria-label="t('Theme', '主题')"
+              @click="toggleTheme"
+              :title="
+                dark
+                  ? t('Switch to light theme', '切换至浅色')
+                  : t('Switch to dark theme', '切换至深色')
+              "
+            >
+              <Sun v-if="dark" /><Moon v-else /></button
+            ><button
+              class="icon fullscreen"
+              :aria-label="t('Fullscreen', '全屏')"
+              @click="full"
+            >
+              <Maximize /></button
+            ><button
+              class="icon"
+              :aria-label="t('Sign out', '退出登录')"
+              @click="dialog = 'logout'"
+            >
+              <LogOut /></button
+            ><span class="avatar">RF</span>
+          </div>
+        </header>
+        <nav
+          ref="tabBar"
+          class="tabs"
+          @wheel="scrollTabs"
+          :aria-label="t('Open pages', '打开的页面')"
+        >
+          <a-dropdown v-for="id of tabs" :key="id" :trigger="['contextmenu']">
+            <div
+              :class="{ selected: id === page }"
+              @auxclick.middle.prevent="closeTab(id)"
+            >
+              <button
+                :aria-current="id === page ? 'page' : undefined"
+                @click="navigate(id)"
+              >
+                <component :is="link(id).icon" />{{ link(id).title }}</button
+              ><button
+                class="icon"
+                v-if="id !== 'hub'"
+                :aria-label="t('Close ', '关闭') + link(id).title"
+                @click="closeTab(id)"
+              >
+                <X />
+              </button>
+            </div>
+            <template #overlay
+              ><a-menu>
+                <a-menu-item :disabled="id === 'hub'" @click="closeTab(id)">{{
+                  t("Close tab", "关闭当前标签")
+                }}</a-menu-item>
+                <a-menu-item
+                  :disabled="tabs.at(-1) === id"
+                  @click="closeGroup(id, 'right')"
+                  >{{
+                    t("Close tabs to the right", "关闭右侧标签")
+                  }}</a-menu-item
+                >
+                <a-menu-item @click="closeGroup(id, 'others')">{{
+                  t("Close other tabs", "关闭其他标签")
+                }}</a-menu-item>
+                <a-menu-item @click="closeGroup(id, 'all')">{{
+                  t("Close all tabs", "关闭全部标签")
+                }}</a-menu-item>
+              </a-menu></template
+            >
+          </a-dropdown>
+        </nav>
+        <div
+          class="progress-line"
+          v-if="busy && !modals"
+          aria-hidden="true"
+        ></div>
+        <main class="page" :key="page">
+          <div class="line heading">
+            <div>
+              <div class="eyebrow">RUNFLEDGE / {{ page.toUpperCase() }}</div>
+              <h1>
+                {{
+                  page === "agents"
+                    ? t("Agent development", "Agent 开发")
+                    : current.title
+                }}
+              </h1>
+              <p>{{ current.desc }}</p>
+            </div>
+            <a-button @click="perform(reload)" :loading="busy"
+              ><RefreshCw />{{ t("Refresh", "刷新") }}</a-button
+            >
+          </div>
+          <p class="alert" role="alert" v-if="error && !modals">
+            {{ error }}
+          </p>
+          <p v-if="message" role="status">{{ message }}</p>
+          <div class="toolbar flow" v-if="page !== 'settings'">
+            <a-input
+              class="page-search"
+              allow-clear
+              v-model:value="filter"
+              :placeholder="t('Search by name or content', '搜索名称或内容')"
+              :aria-label="t('Search', '搜索')"
+              ><template #prefix><Search /></template
+            ></a-input>
+            <template v-if="page === 'agents'">
+              <a-button class="push" @click="dialog = 'history'"
+                >{{ t("Development history", "开发记录") }}
+                {{ ws.projects.length }}</a-button
+              >
+              <div class="split">
+                <a-button type="primary" @click="open()">{{
+                  t("Create with chat", "通过对话创建")
+                }}</a-button><a-dropdown :trigger="['click']"
+                  ><a-button
+                    type="primary"
+                    :aria-label="t('More creation options', '更多创建方式')"
+                    ><ChevronDown
+                  /></a-button>
+                  <template #overlay
+                    ><a-menu
+                      ><a-menu-item
+                        @click="open({ manual: true, tab: 'config' })"
+                        >{{ t("Manual setup", "手动配置") }}</a-menu-item
+                      ><a-menu-item
+                        @click="
+                          imported = undefined;
+                          dialog = 'import';
+                        "
+                        >{{ t("Import JSON", "导入 JSON") }}</a-menu-item
+                      ></a-menu
+                    ></template
+                  ></a-dropdown
+                >
+              </div>
+            </template>
+          </div>
+          <Desk
+            v-if="page === 'hub'"
+            :filter="filter"
+            @chat="(agent) => (live = { agent })"
+            @resume="resume"
+            @all="navigate('runs')"
+            @studio="open()"
+            @open="(agent) => open({ agent, manual: true, tab: 'preview' })"
+          />
+          <template v-else-if="page === 'agents'">
+            <div class="flow filters">
+              <button
+                v-for="[id, label] of [
+                  ['all', t('All apps', '全部应用')],
+                  ['draft', t('Drafts', '开发中')],
+                  ['live', t('Published', '已发布')],
+                ]"
+                :key="id"
+                :aria-pressed="status === id"
+                @click="status = id"
+              >
+                {{ label }}
+              </button>
+            </div>
+            <div class="cards">
+              <article v-for="p of drafts" :key="p.id" class="card">
+                <div class="line">
+                  <div class="symbol">✦</div>
+                  <span class="tag">{{ t("In development", "开发中") }}</span>
+                </div>
+                <h3>{{ p.title }}</h3>
+                <p>{{ when(p.updated) }}</p>
+                <div class="card-actions">
+                  <a-button type="primary" @click="open({ project: p.id })">{{
+                    t("Continue", "继续开发")
+                  }}</a-button>
+                </div>
+              </article>
+              <article v-for="a of apps" :key="a.id" class="card">
+                <div class="line">
+                  <div class="symbol">✦</div>
+                  <span class="tag" :class="{ green: a.active }"
+                    >{{
+                      a.active
+                        ? t("Live", "已发布") + " · v" + a.active
+                        : t("Draft", "开发中")
+                    }}
+                    · r{{ a.revision }}</span
+                  >
+                </div>
+                <h3>{{ a.spec.name }}</h3>
+                <p class="clamp">{{ a.spec.description }}</p>
+                <small>{{
+                  a.spec.mode === "model"
+                    ? ws.model || t("No model", "未配置模型")
+                    : "TypeScript · QuickJS"
+                }}</small>
+                <div class="card-actions">
+                  <a-button
+                    type="primary"
+                    @click="
+                      open({
+                        agent: a,
+                        project: ws.projects.find((p) => p.agent === a.id)?.id,
+                      })
+                    "
+                    >{{ t("Continue", "继续开发") }}</a-button
+                  >
+                  <a-button
+                    @click="open({ agent: a, manual: true, tab: 'preview' })"
+                    >{{ t("Debug", "调试") }}</a-button
+                  >
+                  <a-dropdown :trigger="['click']"
+                    ><a-button>{{ t("More", "更多") }} ⋯</a-button>
+                    <template #overlay
+                      ><a-menu
+                        ><a-menu-item
+                          v-for="[id, label] of [
+                            ['config', t('Edit settings', '编辑配置')],
+                            ['source', t('Source', '源码')],
+                            [
+                              'versions',
+                              t('Versions & releases', '版本与发布'),
+                            ],
+                          ]"
+                          :key="id"
+                          @click="open({ agent: a, tab: id, manual: true })"
+                          >{{ label }}</a-menu-item
+                        >
+                        <a-menu-item @click="download(a.spec)">{{
+                          t("Export JSON", "导出 JSON")
+                        }}</a-menu-item></a-menu
+                      ></template
+                    ></a-dropdown
+                  >
+                </div>
+              </article>
+            </div>
+            <p class="empty" v-if="!apps.length && !drafts.length">
+              {{ t("No matching apps", "暂无匹配应用") }}
             </p></template
           >
-          <p v-else>
+          <Library v-else-if="kind" :key="kind" :kind="kind" :filter="filter" />
+          <section v-else-if="page === 'runs'" class="surface">
+            <button
+              class="job line"
+              v-for="r in records.filter((r) => match(r.input + ' ' + r.name))"
+              :key="r.id"
+              @click="resume(r)"
+            >
+              <span
+                >{{ r.name }} ·
+                {{ r.version ? "v" + r.version : t("Draft", "草稿")
+                }}<small class="clamp">{{ r.input }}</small></span
+              ><small>{{ when(r.created) }} · {{ r.status }} ↗</small>
+            </button>
+            <p v-if="!records.length">
+              {{ t("No runs yet", "还没有任务记录") }}
+            </p>
+          </section>
+          <div v-else class="surface stack">
+            <h2>{{ ws.model || t("No model", "未连接模型") }}</h2>
+            <p>
+              {{
+                t(
+                  "Configure OPENAI_BASE_URL, OPENAI_MODEL and OPENAI_API_KEY in the server .env. Model requests send your input and attached material to this provider.",
+                  "在服务端 .env 配置 OPENAI_BASE_URL、OPENAI_MODEL 和 OPENAI_API_KEY，模型请求会发送输入及绑定资料。",
+                )
+              }}
+            </p>
+            <h2>
+              MCP · {{ ws.tools.join(", ") || t("Disconnected", "未连接") }}
+            </h2>
+            <p>
+              {{ t("Apply changes with", "修改后执行") }}
+              <code>docker compose up -d --wait</code>
+            </p>
+          </div>
+        </main>
+      </div>
+      <MenuSearch
+        v-if="dialog === 'search'"
+        :links="links"
+        @close="dialog = ''"
+        @choose="chooseResult"
+      />
+      <Popup
+        v-if="dialog === 'import'"
+        :title="t('Import agent', '导入应用')"
+        @close="
+          dialog = '';
+          imported = undefined;
+          error = '';
+        "
+      >
+        <div class="stack">
+          <FileDrop json :apply="readAgent" />
+          <div v-if="imported" class="stack">
+            <h3>{{ imported.name }}</h3>
+            <p>{{ imported.description }}</p>
+            <details>
+              <summary>
+                {{ t("Review agent definition", "核对应用内容") }}
+              </summary>
+              <pre>{{ JSON.stringify(imported, null, 2) }}</pre>
+            </details>
+          </div>
+          <p>
             {{
               t(
-                "Start with a local TypeScript function or import JSON. To generate with AI, configure a model in Connections.",
-                "从本地 TypeScript 函数开始，或导入 JSON。在连接设置配置模型后即可使用 AI 创建。",
+                "Import creates an editable draft. Review the code before running it.",
+                "导入后将创建可编辑的草稿。运行前请核对代码和工具配置。",
               )
             }}
           </p>
-          <template v-if="action === 'new'"
-            ><input
-              hidden
-              ref="importFile"
-              type="file"
-              accept=".json"
-              @change="act(() => readFile($event, 'agent'))"
-            />
-            <button
-              type="button"
-              class="outline"
-              :disabled="busy"
-              @click="importFile?.click()"
-            >
-              <Upload />{{ t("Import JSON", "导入 JSON") }}
-            </button></template
-          >
-        </template>
-        <p v-if="action === 'publish' || action === 'rollback'">
-          {{
-            t(
-              "This saves your draft and switches the version used for new live runs. Existing runs keep their snapshots.",
-              "将保存草稿并切换新任务使用的线上版本。已有任务保留原快照。",
-            )
-          }}
-        </p>
-        <p v-if="action === 'tool'">
-          {{
-            t(
-              "Send these arguments once. This may change external data.",
-              "本次将发送以下参数，可能更改外部数据。",
-            )
-          }}
-          {{ preview?.tool }} · {{ args }}
-        </p>
-        <p v-if="action === 'logout' && dirty">
-          {{ t("Unsaved changes will be lost.", "未保存的修改会丢失。") }}
-        </p>
-        <p role="alert" v-if="error">{{ error }}</p>
-        <div class="inline actions">
-          <button
-            type="button"
-            class="outline"
-            :disabled="busy"
-            @click="modal?.close()"
-            autofocus
-          >
-            {{ t("Cancel", "取消") }}
-          </button>
-          <button class="primary" :disabled="busy">
-            {{
-              busy
-                ? t("Working…", "处理中…")
-                : action === "new" && !goal.trim()
-                  ? t("Create blank", "创建空白智能体")
-                  : t("Confirm", "确认")
-            }}
-          </button>
         </div>
-      </form>
-    </dialog>
-  </div>
+        <template #footer
+          ><a-button
+            :disabled="busy"
+            @click="
+              dialog = '';
+              imported = undefined;
+              error = '';
+            "
+            >{{ t("Cancel", "取消") }}</a-button
+          >
+          <a-button
+            type="primary"
+            :disabled="!imported || !!error"
+            :loading="busy"
+            @click="perform(importAgent)"
+            >{{ t("Import draft", "导入草稿") }}</a-button
+          ></template
+        >
+      </Popup>
+      <Live v-if="live" :agent="live.agent" :run="live.run" @close="leave" />
+      <Popup
+        v-if="dialog === 'history'"
+        :title="t('Development history', '开发记录')"
+        @close="dialog = ''"
+      >
+        <button
+          v-for="p in ws.projects"
+          :key="p.id"
+          class="job line"
+          @click="
+            open({
+              project: p.id,
+              agent: ws.agents.find((a) => a.id === p.agent),
+            })
+          "
+        >
+          {{ p.title }}<small>{{ when(p.updated) }} ↗</small>
+        </button>
+        <p v-if="!ws.projects.length">
+          {{ t("No tasks yet", "暂无开发记录") }}
+        </p></Popup
+      >
+      <Popup
+        v-if="dialog === 'logout'"
+        :title="t('Sign out?', '退出登录？')"
+        @close="dialog = ''"
+        ><template #footer
+          ><a-button autofocus @click="dialog = ''">{{
+            t("Cancel", "取消")
+          }}</a-button
+          ><a-button type="primary" @click="perform(logout)">{{
+            t("Confirm", "确认")
+          }}</a-button></template
+        ></Popup
+      >
+    </div>
+  </ConfigProvider>
 </template>
